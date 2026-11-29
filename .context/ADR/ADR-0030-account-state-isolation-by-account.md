@@ -1,8 +1,8 @@
 # ADR-0030 — Account-level profile state is isolated by account, with capture and restore
 
-- **Status:** Proposed
+- **Status:** Accepted (by the owner, 2026-11-29)
 - **Date:** 2026-11-22
-- **Deciders:** Project owner, to approve (drafted during `/test-automation BK-1949` Code, 2026-11-22)
+- **Deciders:** Project owner, approved in session on 2026-11-29 (drafted during `/test-automation BK-1949` Code, 2026-11-22)
 - **Tags:** test-data, isolation, fixtures, account-settings, auth-in-tests
 - **Supersedes:** ADR-0010 (§Decision, account-level fields only)
 - **Superseded by:** —
