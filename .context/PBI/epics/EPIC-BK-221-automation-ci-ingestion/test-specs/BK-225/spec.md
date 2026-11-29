@@ -41,7 +41,7 @@ Automates the seven signed Candidate TCs that guard the Mode filter (a preset ov
 2. UI flows next: `filterRunsByMode` (BK-1963), `paginateRunsUnderMode` (BK-1967), `reconcileModeTotals` (BK-1975), `isolateProjectRuns` (BK-1974), `viewEmptyRunsProject` (BK-1992).
 
 **Shared fixtures**:
-- `RunFixtureSteps` (new Steps class): opens the Owner and Member cookie sessions, mints `atc:read` PATs, Discovers a fixture project by fixed slug and verifies its recipe with `assertComposition`; it creates and seeds nothing. Drift fails "fixture broken" (ADR-1029).
+- `RunFixtureSteps` (new Steps class): opens the Owner and Member cookie sessions, mints `atc:read` PATs, Discovers a fixture project by fixed slug and verifies its recipe with `assertComposition`; it creates and seeds nothing. Drift fails "fixture drift or report endpoint regression" (ADR-1029).
 - Main fixture `qa-bk-225-fixture-20261117` (51 automated + 10 manual finished plus 3 aborted): BK-1963, BK-1967, BK-1982, BK-1983, sibling of BK-1974.
 - `...-manual-only` (BK-1975, project A of BK-1974), `...-automated-onl` in the Member workspace (foreign project of BK-1974), `kata-bk225-empty-runs` in the Member workspace (BK-1992, the only project created, once by hand). Recipes: automation-plan.md section 4.
 

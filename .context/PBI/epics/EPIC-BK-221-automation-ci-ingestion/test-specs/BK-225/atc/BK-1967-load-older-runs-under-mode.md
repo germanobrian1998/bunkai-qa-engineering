@@ -36,7 +36,7 @@ All bullets of section 2. Literals: `expected = { manual: 0, automated: 51, page
 - before Mode: the unfiltered chips read Passed 47, Failed 14, Manual 10, Automated 51 (the full-set per-mode totals)
 - `getReport` helper with `executor=agent&executor=ci`: API totals equal the UI chips and the literal `{passed:40, failed:11, manual:0, automated:51}` (API oracle)
 - database count by executor_mode: DB MCP at Code time, recorded as PR evidence (O3)
-- fixture health: `assertComposition` fails "fixture broken: <project> holds <counts>, expected <counts>" if the counts drifted
+- fixture health: `assertComposition` fails "fixture drift or report endpoint regression: <project> holds <counts>, expected <counts>" if the counts drifted
 
 ## 5. Code Template
 ```typescript
