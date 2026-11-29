@@ -79,6 +79,10 @@ export class RunFixtureSteps extends TestContext {
     return bearer;
   }
 
+  async openAnonymousApi(): Promise<ApiFixture> {
+    return new ApiFixture({ request: await this.openContext() });
+  }
+
   async openMemberSession(session: OwnerSession): Promise<MemberSession> {
     const api = new ApiFixture({ request: await this.openContext(config.auth.roleStatePath('member')) });
     const [meResponse, me] = await api.auth.getCurrentUser();

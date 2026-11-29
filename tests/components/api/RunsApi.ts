@@ -248,6 +248,22 @@ export class RunsApi extends ApiBase {
     return [response, body];
   }
 
+  @atc('BK-2776')
+  async refuseReportWithoutValidCredential(args: {
+    projectId: string
+    expectedMessage: string
+  }): Promise<[APIResponse, ErrorEnvelope]> {
+    const [response, body] = await this.apiGET<ErrorEnvelope>(this.reportPath(args.projectId));
+
+    expect(response.status()).toBe(401);
+    expect(body.error.code).toBe('unauthorized');
+    expect(body.error.message).toBe(args.expectedMessage);
+    for (const key of ['items', 'totals', 'scope', 'next_cursor']) {
+      expect(body).not.toHaveProperty(key);
+    }
+    return [response, body];
+  }
+
   @atc('BK-1983')
   async probeReportParameters(args: {
     projectId: string
