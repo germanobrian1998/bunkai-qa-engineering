@@ -73,6 +73,10 @@ export const PLAN_FIGURES_CLOSE = {
   summary: 'kata BK-596: plan closed to freeze its figures',
 } as const;
 
+export const RUN_ABORT_TEARDOWN = {
+  reason: 'kata teardown: fixture Run aborted by automated cleanup',
+} as const;
+
 export const ACTIVE_WORKSPACE_COOKIE = 'bk_active_ws';
 
 export const TEST_LIFECYCLE_FIXTURE = {
@@ -140,3 +144,17 @@ export const TAG_FILTER_ROWS = [
 ] as const;
 
 export type TagFilterRow = (typeof TAG_FILTER_ROWS)[number];
+
+export const ATC_USAGE_ROWS = [
+  { label: 'a live ATC', state: 'live' },
+  { label: 'an archived ATC', state: 'archived' },
+] as const;
+
+export type AtcUsageRow = (typeof ATC_USAGE_ROWS)[number];
+
+export const FINISHED_RUN_MIX_ROWS = [
+  { label: 'a Run still running and no finished Run', running: 1, finished: 0, expectedRuns: 0 },
+  { label: 'finished Runs only', running: 0, finished: 2, expectedRuns: 2 },
+] as const;
+
+export type FinishedRunMixRow = (typeof FINISHED_RUN_MIX_ROWS)[number];

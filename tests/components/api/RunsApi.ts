@@ -1,7 +1,7 @@
 import type { RunReadsBaseline, RunReadsScope } from '@data/types';
 import type { APIResponse } from '@playwright/test';
 import type { RunComparison, RunReportItem, RunReportPage, RunResponse, WorkspaceRun, WorkspaceRuns } from '@schemas/runs.types';
-import type { FinishRunBody, FinishRunResponse, MarkStepBody, MarkStepResponse, StartRunBody, StartRunResponse } from '@schemas/tests.types';
+import type { FinishRunBody, FinishRunResponse, MarkStepBody, MarkStepResponse, RunAbortBody, StartRunBody, StartRunResponse } from '@schemas/tests.types';
 import type { ErrorEnvelope } from '@schemas/workspace.types';
 import type { TestContextOptions } from '@TestContext';
 
@@ -81,6 +81,19 @@ export class RunsApi extends ApiBase {
     );
     expect(response.status()).toBe(200);
     return [response, body];
+  }
+
+  @step
+  async abortRun(args: { runId: string, reason: string }): Promise<APIResponse> {
+    const [response] = await this.apiPOST<unknown, RunAbortBody>(`/v1/runs/${args.runId}/abort`, { reason: args.reason });
+    if (response.status() === 409) {
+      const [read, body] = await this.apiGET<RunResponse>(`/v1/runs/${args.runId}`);
+      expect(read.status()).toBe(200);
+      expect(body.run.status, 'an abort refused as already closed leaves a Run that is no longer running').not.toBe('running');
+      return response;
+    }
+    expect(response.status()).toBe(200);
+    return response;
   }
 
   @step

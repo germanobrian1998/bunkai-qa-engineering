@@ -131,6 +131,17 @@ export class TestDetailPage extends UiBase {
     ).toHaveCount(0);
   }
 
+  @step
+  async expectRunHistoryRows(args: { runIds: string[], passed: number, failed: number }): Promise<void> {
+    await this.page.getByTestId('test-tab-runs').click();
+    for (const runId of args.runIds) {
+      await expect(this.page.getByTestId(`run-history-row-${runId}`), 'the Run history lists the Run').toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
+    }
+    await expect(this.page.getByTestId(/^run-history-row-/), 'the Run history lists exactly the Runs of the Test').toHaveCount(args.runIds.length);
+    await expect(this.page.getByTestId('run-history-total-passed'), 'the Run history counts the passed Runs').toHaveText(new RegExp(`^Passed\\s*${args.passed}$`));
+    await expect(this.page.getByTestId('run-history-total-failed'), 'the Run history counts the failed Runs').toHaveText(new RegExp(`^Failed\\s*${args.failed}$`));
+  }
+
   @atc('BK-2140')
   async renameFromHeader(args: { title: string }): Promise<void> {
     const { title } = args;
@@ -171,6 +182,21 @@ export class TestDetailPage extends UiBase {
     await expect(this.page.getByTestId('test-archived-banner'), 'the archived banner is shown').toBeVisible();
     await expect(this.page.getByTestId('test-archived-badge'), 'the archived badge is shown').toBeVisible();
     await expect(this.page.getByTestId('test-detail-restore'), 'the banner offers Restore').toBeVisible();
+  }
+
+  @atc('BK-2187')
+  async readRunCountInArchiveDialog(args: { expectedRuns: number }): Promise<void> {
+    const { expectedRuns } = args;
+    const dialog = this.page.getByTestId('archive-test-dialog');
+    await this.openByClick({ trigger: this.page.getByTestId('test-detail-archive'), opened: dialog });
+    const copy = expectedRuns === 0
+      ? /^No Run has been recorded against this Test\./
+      : new RegExp(`^${expectedRuns} Runs? ha(s|ve) been recorded\\.`);
+    await expect(this.page.getByTestId('archive-test-runs'), 'the dialog states the number of finished Runs').toHaveText(copy);
+    await this.page.getByTestId('archive-test-cancel').click();
+    await expect(dialog, 'cancel closes the dialog').toBeHidden();
+    await expect(this.page.getByTestId('test-archived-banner'), 'cancel leaves the Test unarchived').toBeHidden();
+    await expect(this.page.getByTestId('test-detail-archive'), 'the live Test offers Archive again').toBeVisible();
   }
 
   @atc('BK-2152')
