@@ -1,7 +1,7 @@
 # ATC Spec: BK-2147 - Read a past Run of an archived Test in full
 
 > Ticket: BK-2147 (TC8)
-> Component: RunDetailPage (tests/components/ui/RunDetailPage.ts), NEW
+> Component: RunDetailPage (tests/components/ui/RunDetailPage.ts), NEW (PR6)
 > Type: UI - Verification
 > Parent Story: BK-596
 
@@ -12,29 +12,35 @@
 
 ## 2. ATC Contract
 ```typescript
+// abridged: assertion messages omitted
 @atc('BK-2147')
-async readPastRunInFull(args: { runId: string, atcs: ExpectedRunAtc[] }): Promise<void> {
-  await this.goto({ runId: args.runId });
-  for (const atc of args.atcs) {
-    await expect(this.page.getByText(atc.title)).toBeVisible();
-    for (const step of atc.steps) {
-      const row = this.page.getByRole('listitem').filter({ hasText: step.content });
-      await expect(row).toBeVisible();
-      await expect(row).toContainText(step.status, { ignoreCase: true });
+async readPastRunInFull(args: { projectSlug: string, workspaceId: string, run: SeededRun }): Promise<void> {
+  await this.goto({ projectSlug, workspaceId, runId: run.id });
+  await expect(this.page.getByTestId('runner-title')).toHaveText(run.title);
+  await expect(this.page.getByTestId('runner-status')).toHaveText(run.verdict);
+  for (const chained of run.atcs) {
+    const card = this.page.getByTestId(`runner-atc-${chained.position}`);
+    await expect(card).toContainText(chained.title);
+    await expect(this.page.getByTestId(`runner-atc-verdict-${chained.position}`)).toHaveAttribute('data-status', STATUS_TOKEN[chained.status]);
+    await expect(card.getByTestId(new RegExp(`^runner-step-${chained.position}-\\d+$`))).toHaveCount(chained.steps.length);
+    for (const recorded of chained.steps) {
+      const row = this.page.getByTestId(`runner-step-${chained.position}-${recorded.position}`);
+      await expect(row).toContainText(recorded.content);
+      await expect(row.locator('.dot')).toHaveAttribute('data-status', STATUS_TOKEN[recorded.status]);
     }
   }
 }
 ```
-`ExpectedRunAtc` is `{ title: string, steps: { content: string, status: 'passed' | 'failed' }[] }` in `tests/data/types.ts`.
+`SeededRun` is `{ id, verdict: 'passed' | 'failed', title, atcs: ExpectedRunAtc[] }`, `ExpectedRunAtc` is `{ position, title, status, steps: { position, content, status }[] }` (`tests/data/types.ts`; statuses are `'passed' | 'failed'`). `STATUS_TOKEN` maps `passed` to `pass` and `failed` to `fail`, the tokens of the product's status dot. Expected values come from what the seed sent (the marks) and from the snapshot `POST /runs` returned (`atcs[].steps[].content`, `atc_title`, `test_title`), never from the page.
 
 ## 3B. UI Details
-Run detail route and step-row structure are not in the TC (no step `data-testid`): locate by role and text, record the route at Code time with `/playwright-cli`. No intercept.
+Route `/projects/{slug}/runs/{runId}` (needs the active-workspace cookie; `projectSlug` is display only). `goto` waits on `commit`, then on `runner-title` (30 s), the first content element of the Run page. Stable ids exist for the step rows (the TC refinement note "no data-testid for step rows" is stale): `runner-title`, `runner-status`, `runner-atc-<pos>`, `runner-atc-verdict-<pos>` (`data-status`), `runner-steps-<pos>`, `runner-step-<atcPos>-<stepPos>`. Gap: the step status has no test id; it is the `data-status` of the `.dot` span inside the step row (CSS class locator, flagged). The ATC badge `runner-atc-verdict-<pos>` is the stable cross-check. The step rows are keyed by position because the seeded chain repeats the scaffold ATC, so two ATC cards carry identical titles and step contents.
 
 ## 4. Assertions Split
 ### Fixed (inside ATC)
-Every chained ATC, every step content and its recorded status render for the Run.
+The page is the right Run (title, status), every chained ATC is listed with its recorded status, every step is listed with its content and its recorded status, and the step count per ATC equals the seeded count (a dropped step is caught).
 ### Test-level (in test file)
-Called once per Run (second Run expects the failed step); `TestsApi.listRunHistory` lists both Runs; `TestDetailPage.readRunHistoryRows` (tab `test-tab-runs`) lists both; archive state confirmed by `getTest`.
+Precondition: `getTest` has `archived_at` not null and `run_count` 2. The ATC is called once per Run (second Run has its failed step: ATC position 2, step 1). `TestsApi.listRunHistory` ids equal both seeded ids and its statuses are `failed` and `passed`. `TestDetailPage.expectRunHistoryRows({ runIds, passed: 1, failed: 1 })` clicks the Run History tab (`test-tab-runs`, a link, so a click before hydration is a native navigation), waits for every `run-history-row-<id>`, asserts exactly that many rows and the totals chips (`run-history-total-passed`, `run-history-total-failed`).
 
 ## 6. Technique-derivation check
 | AC | Technique fired | ATCs produced |
@@ -44,17 +50,17 @@ Called once per Run (second Run expects the failed step); `TestsApi.listRunHisto
 Reduction: none. The loop over two Runs is a test-level repetition, not an EP split.
 
 ## 7. Dependencies
-- `TestSeedSteps.seedTest({ atcs: 2, finishedRuns: 2, failedStepInRun: 2 })`, `TestsApi.archiveTest`
-- Components: RunDetailPage NEW
+- `TestSeedSteps.seedRunHistory({ api, arena })` (chain of 2, one passed Run and one failed Run), `TestsApi.archiveTest`, `TestsApi.listRunHistory`
+- Components: RunDetailPage NEW, TestDetailPage (`expectRunHistoryRows` NEW helper)
 
 ## 8. Data Context
 | Precondition | Pattern | Source | Placement | Cleanup |
 |--------------|---------|--------|-----------|---------|
-| 2 finished Runs, one failed step | Generate | `POST /runs`, mark one step `failed`, finish `failed` | test | Test ends archived |
+| 2 finished Runs, one failed step | Generate | `POST /runs`, mark every step (position 2 step 1 `failed`), finish `failed` | test | Test ends archived (the archive is the stimulus and the shared teardown archives again) |
 
 ## 9. Checklist
-- [ ] readPastRunInFull naming
-- [ ] One object param
-- [ ] void return
-- [ ] Fixed vs test-level split
-- [ ] Not duplicating an existing ATC (RunsReportPage BK-1963, BK-1967, BK-1992 cover the report, not Run detail)
+- [x] readPastRunInFull naming
+- [x] One object param
+- [x] void return
+- [x] Fixed vs test-level split
+- [x] Not duplicating an existing ATC (RunsReportPage BK-1963, BK-1967, BK-1992 cover the report, not Run detail)

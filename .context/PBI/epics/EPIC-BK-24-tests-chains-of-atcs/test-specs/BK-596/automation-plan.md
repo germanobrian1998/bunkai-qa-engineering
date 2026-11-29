@@ -43,10 +43,10 @@ All `data-testid` values come from the TC bodies (source-checked there against t
 | Archive entry, dialog, Run count, confirm, cancel, plans warning | `getByTestId` | `test-detail-archive`, `archive-test-dialog`, `archive-test-runs`, `archive-test-confirm`, `archive-test-cancel`, `archive-test-plans-warning` |
 | Archived banner, restore, badge | `getByTestId` | `test-archived-banner`, `test-detail-restore`, `test-archived-badge` |
 | Start Run, tag editor, tag filter, reorder handle, tabs | `getByTestId` | `start-run-button`, `test-tag-editor-open`, `test-tag-filter`, `test-reorder-handle-<position>`, `test-tab-runs`, `test-tabs` |
-| Traceability | `getByTestId` | `traceability-chain-view`, `traceability-test-archived`, `traceability-atc-archived` |
+| Traceability | `getByTestId` | `traceability-atc-row-<atcId>`, `traceability-test-archived`, `chain-placeholder-pill` (`traceability-chain-view` renders for every payload state, so it is never a content anchor) |
 | ATC usage | `getByTestId` | `atc-usage`, `atc-usage-count` |
 | Plan and milestone figures | `getByTestId` | `test-plan-progress`, `test-plan-progress-percent`, `test-plan-progress-passed`, `milestone-readiness`, `milestone-readiness-percent` |
-| Run step rows | `getByRole` plus text | No `data-testid` exists for step rows (TC BK-2147 refinement note) |
+| Run step rows | `getByTestId` | `runner-title`, `runner-status`, `runner-atc-<pos>`, `runner-atc-verdict-<pos>`, `runner-step-<atcPos>-<stepPos>`; the step status has no test id (`.dot` `data-status`); see "PR6 deviations" |
 | Explorer Tests group, Tests list | `getByTestId` | `explorer-test-<id>`, `tests-list-row-<id>`, `tests-list-open-<id>` (found in the product source after the TCs were written) |
 | Command palette, chat picker | Not a UI check | One search endpoint behind workspace search and the palette, and a picker endpoint read through the API (see PR5a and PR5b deviations) |
 
@@ -74,12 +74,12 @@ Reused non-ATC members by composition: `RunFixtureSteps.openMemberSession`, `Run
 |--------|-----------|--------|-------------|
 | BK-2140 | TestDetailPage | `renameFromHeader` | Rename from the Test page: 200, `changed` true, version +1, header shows the new name |
 | BK-2144 | TestDetailPage | `archiveFromTestPage` | Open the dialog (title, reversible, Run count), confirm, 204, toast, banner with Restore |
-| BK-2147 | RunDetailPage | `readPastRunInFull` | Past Run of an archived Test shows both ATCs, every step, content and recorded status |
-| BK-2150 | TraceabilityPage | `expectArchivedTestAsEvidence` | Archived Test with Runs stays under both ATCs with the archived marker, never "No test written yet" |
+| BK-2147 | RunDetailPage | `readPastRunInFull({ projectSlug, workspaceId, run })` | Past Run of an archived Test shows both ATCs, every step, its content and recorded status, keyed by position; the Run is read from `/projects/{slug}/runs/{runId}` |
+| BK-2150 | TraceabilityPage | `expectArchivedTestAsEvidence({ projectSlug, workspaceId, storyId, testTitle, rows })` | Archived Test with Runs stays under both ATC rows (`traceability-atc-row-<atcId>`) with the archived marker, no placeholder pill, never "No test written yet", latest Run `Pass` |
 | BK-2152 | TestDetailPage | `restoreFromBanner` | Restore from the banner: 200, `changed` true, `archived_at` null, Start Run, rename, tag editor and one reorder handle per chain step offered again, exactly one restore POST |
 | BK-2158 | RunsApi | `refuseRunFromArchivedTest` | `POST /runs` for an archived Test: 409, `details.reason` `test_archived` |
-| BK-2185 | AtcDetailPage | `expectUsageOfLiveTestsOnly` | ATC detail "used in" omits the archived sibling; count equals live chaining Tests (param: ATC live or archived) |
-| BK-2187 | TestDetailPage | `readRunCountInArchiveDialog` | Archive dialog counts finished Runs only, equals `run_count` and the Run history total, cancel keeps the Test live (param: Run mix) |
+| BK-2185 | AtcDetailPage | `expectUsageOfLiveTestsOnly({ projectSlug, workspaceId, atcId, state, liveTitles, archivedTitle })` | ATC detail "used in" omits the archived sibling; exact count label equals live chaining Tests (rows `ATC_USAGE_ROWS`: ATC live or archived) |
+| BK-2187 | TestDetailPage | `readRunCountInArchiveDialog({ expectedRuns })` | Archive dialog counts finished Runs only (own sentence, anchored), cancel keeps the Test live; the test level ties it to `run_count` and the Run history total (rows `FINISHED_RUN_MIX_ROWS`) |
 | BK-2146 | TestsApi | `listTagFilterWithoutArchived({ row, tag, testId, baseline })` | `GET /tests?tag=` (all pages) no longer lists the archived Test, count drops by one, remaining order unchanged; remaining count from the literal `TAG_FILTER_ROWS` row; the API half is the only proof that archived Tests are dropped |
 | BK-2153 | TestsApi | `keepRecordsAcrossArchiveAndRestore({ testId })` | Archive then restore; Test row, Run ids, chain step ids, plan ids and each plan's memberships (`id`, `added_at`, `added_by`), tags (sorted) equal the baseline after each |
 | BK-2156 | TestsApi | `refuseBlankTitle(target, title)` | 422 `validation_failed`, `details.reason` `title_required` at rename and at create (param: target kind, blank class); the rename target also re-reads the Test and asserts title and version unchanged |
@@ -111,7 +111,7 @@ Reused non-ATC members by composition: `RunFixtureSteps.openMemberSession`, `Run
 | StructureApi | `createModule`, `createUserStory`, `createAcceptanceCriterion`, `archiveModule` | tuples | Seeding scaffold |
 | SearchApi | `searchPalette`, `searchChatEntities` | tuples | Offer-surface reads for BK-2152 |
 | PlansApi | `createPlan`, `addTests`, `closePlan`, `listPlanTests`, `createMilestone`, `attachPlans`, `archiveMilestone` | tuples | TC40 seeding, teardown and the "no membership row added or removed" read |
-| TestDetailPage | `goto`, `expectNoWriteControls`, `expectOffersWriteControls`, `expectFrozen`, `expectNoStartRun`, `expectRenameError`, `readRunHistoryRows` | `void` / data | Test-level UI assertions for ATC-owning TCs and the UI halves of integration TCs |
+| TestDetailPage | `goto`, `expectNoWriteControls`, `expectOffersWriteControls`, `expectFrozen`, `expectNoStartRun`, `expectRenameError`, `expectRunHistoryRows` | `void` / data | Test-level UI assertions for ATC-owning TCs and the UI halves of integration TCs |
 
 ## 4. Test Data Strategy
 
@@ -264,15 +264,15 @@ Fixture: `{ test: kata }`, Member storage state.
 
 #### Scenario 1: BK-2147 past Runs stay readable
 Test: "BK-2147: should render every step of a past Run and list all Runs in the Run history given an archived Test"
-Preconditions: `seedTest({ atcs: 2, finishedRuns: 2, failedStepInRun: 2 })` archived.
-ATCs called: `kata.ui.runDetail.readPastRunInFull` once per Run (loop in the test).
-Test-level assertions: `listRunHistory` lists both Runs; `testDetail.readRunHistoryRows` lists both; the second Run shows its failed step.
+Preconditions: `TestSeedSteps.seedRunHistory` (chain of 2, one passed Run, one failed Run with position 2 step 1 failed), then `archiveTest`.
+ATCs called: `kata.ui.runDetail.readPastRunInFull({ projectSlug, workspaceId, run })` once per Run (loop in the test).
+Test-level assertions: `archived_at` not null and `run_count` 2; `listRunHistory` lists both Runs (ids and statuses); `testDetail.expectRunHistoryRows` lists both and the totals chips.
 
 #### Scenario 2: BK-2150 traceability keeps the archived Test as evidence
 Test: "BK-2150: should keep an archived Test with Runs as evidence in Story traceability, marked Archived"
-Preconditions: generated story, ATCs bound to its criteria, Test with finished Runs, archived through `archiveTest`.
-ATCs called: `kata.ui.traceability.expectArchivedTestAsEvidence({ projectSlug, storyId, testTitle, atcTitles })`.
-Test-level assertions: `GET /projects/{id}/traceability?story=` still lists the Test and its latest Run under both ATCs.
+Preconditions: `seedIsolatedModule({ atcCount: 2 })` (story, one criterion, two ATCs), a Test chaining both with one finished Run (`seedWithHistory({ atcIds })`), archived through `archiveTest`.
+ATCs called: `kata.ui.traceability.expectArchivedTestAsEvidence({ projectSlug, workspaceId, storyId, testTitle, rows })`.
+Test-level assertions: before the archive the typed `StoryTraceabilityPayload` lists the live Test and its latest Run under both ATCs; after it, the same payload still lists the Test (archived) and the same latest Run under both ATCs.
 
 ### File: tests/e2e/test-lifecycle/reportArchiveUsage.test.ts
 
@@ -280,15 +280,15 @@ Fixture: `{ test: kata }`, Member storage state.
 
 #### Scenario 1: BK-2185 ATC usage omits the archived Test (outline over ATC state)
 Test: "BK-2185: should leave an archived Test out of an ATC detail \"used in\" list and its count given the ATC is chained by it" (rows: `live`, `archived`)
-Preconditions: `seedSiblings({ count: 3, sharedAtc: true })`; sibling 3 archived; for the archived row the ATC archived through `archiveAtc`.
+Preconditions: `seedIsolatedModule` (own ATC), S1 and S2 live and S3 archived through `seedInState` on the isolated arena; for the archived row the ATC archived through `AtcsApi.archiveAtc` after the usage API read.
 ATCs called: `kata.ui.atcDetail.expectUsageOfLiveTestsOnly`.
-Teardown: restore sibling 3; restore the ATC is not available for an ATC created here, so the archived row's ATC is archived last in `afterAll` (the ATC restore route belongs to BK-571; use `POST /atcs/{id}/restore` through `AtcsApi.restoreAtc` if the TC cleanup is kept literal, decide at Code).
+Teardown: the shared teardown archives the Tests and the isolated module; no sibling or ATC restore (see "PR6 deviations").
 
 #### Scenario 2: BK-2187 archive dialog counts finished Runs only (outline over Run mix)
 Test: "BK-2187: should count finished Runs only in the archive dialog, matching the Run history, given a Run still running" (rows: running only, finished only)
-Preconditions: Test C (`runningRuns: 1`) and Test A (`finishedRuns: 2`).
+Preconditions: per row of `FINISHED_RUN_MIX_ROWS`, a Test with `finished` finished Runs (`seedWithHistory`) and `running` Runs started and left running (`TestSeedSteps.startRunningRun`, aborted first in `teardown`).
 ATCs called: `kata.ui.testDetail.readRunCountInArchiveDialog({ expectedRuns })`.
-Test-level assertions: `getTest.run_count` and `listRunHistory` total equal the dialog count; the Test is still live (`archived_at` null).
+Test-level assertions: the workspace runs index holds exactly the seeded Runs and exactly `running` of them running; `getTest.run_count` and `listRunHistory` total equal the dialog count; the Test is still live (`archived_at` null).
 
 ### File: tests/integration/test-lifecycle/refuseInvalidTestTitle.test.ts
 
@@ -405,12 +405,12 @@ Work packages (each ends with `bun run types:check`, `bun run lint:check`, `bun 
 - [ ] WP2 `TestsApi.ts` (10 ATCs: BK-2146, BK-2153, BK-2156, BK-2161, BK-2163, BK-2164, BK-2165, BK-2167, BK-2171, BK-2172) and `ApiFixture.ts` registration
 - [ ] WP3 Supporting API: `AtcsApi.ts`, `StructureApi.ts`, `SearchApi.ts`, `PlansApi.ts`, `RunsApi.ts` extension (BK-2158, BK-2178, helpers), `ActivityApi.ts` helper, `ApiFixture.ts` registration
 - [ ] WP4 Steps: `TestLifecycleSteps.ts`, `TestSeedSteps.ts`, `OfferSurfaceSteps.ts`
-- [ ] WP5 UI components A: `TestDetailPage.ts` (BK-2140, BK-2144, BK-2152, BK-2187), `RunDetailPage.ts` (BK-2147), `UiFixture.ts` registration
-- [ ] WP6 UI components B: `TraceabilityPage.ts` (BK-2150), `AtcDetailPage.ts` (BK-2185), `PlanFiguresPage.ts` (BK-2179), `UiFixture.ts` registration
+- [x] WP5 UI components A: `TestDetailPage.ts` (BK-2140, BK-2144, BK-2152, BK-2187), `RunDetailPage.ts` (BK-2147), `UiFixture.ts` registration
+- [x] WP6 UI components B: `TraceabilityPage.ts` (BK-2150), `AtcDetailPage.ts` (BK-2185), `PlanFiguresPage.ts` (BK-2179), `UiFixture.ts` registration
 - [ ] WP7 Integration A: `refuseInvalidTestTitle.test.ts`, `guardTestWrites.test.ts` (BK-2156, BK-2167, BK-2165, BK-2161, BK-2163, BK-2164)
 - [ ] WP8 Integration B: `repeatArchiveRestore.test.ts`, `hideArchivedTestFromOffers.test.ts`, `keepPastNumbersAfterArchive.test.ts` (BK-2171, BK-2172, BK-2153, BK-2146, BK-2178, BK-2179)
 - [ ] WP9 E2E A: `renameTest.test.ts`, `archiveRestoreTest.test.ts` (BK-2140, BK-2144, BK-2152, BK-2158)
-- [ ] WP10 E2E B: `viewArchivedEvidence.test.ts`, `reportArchiveUsage.test.ts` (BK-2147, BK-2150, BK-2185, BK-2187)
+- [x] WP10 E2E B: `viewArchivedEvidence.test.ts`, `reportArchiveUsage.test.ts` (BK-2147, BK-2150, BK-2185, BK-2187)
 - [ ] Run the suite on staging; the TMS TCs move to Pull Request on PR open (`create_pr` transition), never to Automated before merge
 
 Dependency graph: WP1 -> WP2 -> WP3 -> WP4 -> {WP5 -> WP6} -> {WP7, WP8} -> {WP9, WP10}. WP7 and WP8 UI halves need WP5 and WP6; their API halves can land first if a pack must be split.
@@ -498,3 +498,17 @@ Dependency graph: WP1 -> WP2 -> WP3 -> WP4 -> {WP5 -> WP6} -> {WP7, WP8} -> {WP9
 - `TestsApi.renameTest` was added (title only; `X-If-Match` is not needed here), asserting 200. The rename back is kept for this TC and the final title is read.
 - `TestSeedSteps.ensureEnvironment` runs before the page checks because Start Run only renders when the project has an environment.
 - `test.slow()` (two navigations plus many reads). Residue per run in staging: 2 archived Tests (the restored Test is archived again by teardown, plus the live control Test), 1 archived module with story, criterion and ATC.
+
+### PR6 deviations (BK-2147, BK-2150, BK-2185, BK-2187)
+
+- One change holds all four TCs (the earlier PR6a and PR6b split is dropped by the owner). New components `RunDetailPage`, `TraceabilityPage`, `AtcDetailPage` (registered as `runDetail`, `traceability`, `atcDetail`); `TestDetailPage` gains `readRunCountInArchiveDialog` (BK-2187) and the `@step` `expectRunHistoryRows`. New API helpers `RunsApi.abortRun`, `AtcsApi.archiveAtc`, `StructureApi.readStoryTraceability`; facade aliases `StoryTraceabilityPayload` and `RunAbortBody`. Files `viewArchivedEvidence.test.ts` (BK-2147, BK-2150) and `reportArchiveUsage.test.ts` (BK-2185, BK-2187).
+- Signatures: every new ATC takes one flat object. `readPastRunInFull({ projectSlug, workspaceId, run })` replaces `{ runId, atcs }` (the Run id and the expected ATCs travel in `SeededRun`, plus the place for the workspace cookie). `expectArchivedTestAsEvidence` takes `rows: { atcId, atcTitle }[]` instead of `atcTitles` (rows are keyed by ATC id) and adds `workspaceId`. `expectUsageOfLiveTestsOnly` adds `projectSlug`, `workspaceId` and `state`. Every page `goto` takes `{ projectSlug, workspaceId, ... }` because the pages need the active-workspace cookie (the line stays inline in each page, as in the three merged pages).
+- Locators (product `origin/staging`): the TC refinement note "no `data-testid` for step rows" is stale; the Run page has `runner-*` ids and the ATC and step rows are located by position. The step status has no id, so the ATC reads `data-status` of the step's `.dot` (CSS class, flagged) and cross-checks the ATC badge `runner-atc-verdict-<pos>`. Traceability rows are `div`s (`traceability-atc-row-<atcId>`), not `role="row"`. The latest-run chip has no id: the ATC asserts the text `Pass` inside the row (copy-dependent, flagged). The ATC usage list rows have no id: titles are asserted as text inside `atc-usage`. A product ask for `runner-step-status-<a>-<s>` and a traceability run-chip id is a low-priority improvement, not blocking.
+- Navigation: every new `goto` waits on `commit`, then on a content test id (30 s): `runner-title`, the row `traceability-atc-row-<atcId>` (never `traceability-chain-view`, visible for every payload state), `atc-usage` after the state anchor (the live page renders it only after a client fetch). The archive dialog opens through `openByClick`. The Run History tab is a link, so its click needs no `openByClick`.
+- BK-2147 data: `seedRunHistory` seeds a chain of 2 (the scaffold ATC twice, so titles and step contents repeat across the two cards and every assertion is position-keyed). Run 1 passes every step, Run 2 fails ATC 2 step 1. Expected statuses come from the marks sent, the contents from the `POST /runs` snapshot. Both Runs are opened by route (`/projects/{slug}/runs/{runId}`), because Run History rows are not clickable.
+- BK-2150 data: `seedIsolatedModule` gained `atcCount` (all ATCs under one criterion) and returns `userStoryId` and `atcIds`; `seedTest`, `seedInState` and `seedWithHistory` gained `atcIds`. The shared arena scaffold story is not used (its ATC is chained by every arena Test). The row ids and titles come from the typed traceability payload (the contract the page renders), after asserting the payload holds exactly the two seeded ATC ids.
+- BK-2185: rows are the literal `ATC_USAGE_ROWS`; the test title appends the row label (Playwright forbids duplicate titles). The usage API is read for both rows before the ATC is archived (the plan read it for the live row only; reading before the archive keeps the check unconditional, the lint rule forbids a conditional expect). The archived ATC usage read (404 by design, BK-571) is not asserted. No ATC or sibling restore in teardown. The library "used in N tests" count is not asserted (follow-up, OQ1 deferred); only the detail page list and count.
+- BK-2187: rows are the literal `FINISHED_RUN_MIX_ROWS` (the two signed rows; a mixed row is not a signed TC and is not planned); the test title appends the row label. A running Run is started by `TestSeedSteps.startRunningRun` and registered in `createdRuns`; `teardown` aborts every registered Run first (`RunsApi.abortRun`, `POST /runs/{id}/abort`, 200) before archiving plans, milestones, Tests and modules. A 409 is accepted only when a re-read of the Run shows it is no longer running. The abort happens after every assertion because an aborted Run counts as finished.
+- `readWorkspaceRuns` is bounded by the Test creation time and the 40-page cap; the traceability and usage reads are story and ATC scoped to an isolated module.
+- Residue per run in staging: BK-2147 leaves 1 archived Test with 2 finished Runs; BK-2150 leaves 1 archived module with its story, criterion and 2 ATCs and 1 archived Test with 1 finished Run; each BK-2185 row leaves 1 archived module with story, criterion and ATC and 3 archived Tests (the archived-ATC row also leaves the ATC archived); each BK-2187 row leaves 1 archived Test holding either 2 finished Runs or 1 aborted Run. Environment `kata-bk596-env` is reused.
+- Tags follow the TC priority: `@critical @regression` for BK-2147 and BK-2150, `@low @regression` for BK-2185 and BK-2187. `test.slow()` on all four (several navigations and seeded Runs).
