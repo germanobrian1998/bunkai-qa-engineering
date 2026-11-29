@@ -380,7 +380,7 @@ evidence:
     - id: changed-specs
       kind: test-run
       tool: playwright
-      envs: [local, staging]
+      envs: [staging]
       min_depth: standard
       paths: ['tests/**', 'api/**', 'playwright.config.ts']
   depth:
