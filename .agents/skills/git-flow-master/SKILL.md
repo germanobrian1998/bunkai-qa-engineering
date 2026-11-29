@@ -106,12 +106,12 @@ The tool queries both GitHub protection mechanisms for every branch in `git_stra
 Facts to keep in mind when reading its output:
 
 - A `404` from `branches/{b}/protection` does not mean the branch is unprotected. A repo governed by rulesets returns `404` there while enforcing PR requirements, approvals, signed commits and non-fast-forward bans through `rules/branches/{b}`. Stopping at the classic endpoint gives a confident "unprotected" reading on a branch that requires a reviewed pull request.
-- A push that succeeds is not evidence of an absent rule. Org owners and anyone on the ruleset bypass list push through while the rule still binds everyone else. When a push prints `Changes must be made through a pull request`, that was a bypass: report it as one, never as permission. With `git_strategy.policy.admin_bypass: true` (or the divergence listed in `git_strategy.policy.accepted_divergences`), the `Bypassed rule violations` remote line is the documented norm. Mention it in the report as expected, do not treat it as an anomaly, do not stall asking for confirmation, and do not open a PR to "satisfy" the rule.
+- A push that succeeds is not evidence of an absent rule. Org owners and anyone on the ruleset bypass list push through while the rule still binds everyone else. When a push prints `Changes must be made through a pull request`, that was a bypass: report it as one, never as permission. With `git_strategy.policy.admin_bypass: true` (or the divergence listed in `git_strategy.policy.accepted_divergences`), the `Bypassed rule violations` remote line is the documented norm, and so is the `... required status checks are expected` line beside it when the ruleset also requires status checks (`bun run git:policy verify` lists them; a bypassed push does not wait for them and CI runs them after it). Mention it in the report as expected, do not treat it as an anomaly, do not stall asking for confirmation, and do not open a PR to "satisfy" the rule.
 - `require_code_owner_review: true` with no `CODEOWNERS` file is unsatisfiable rather than strict. Nobody outside the bypass list can clear it, so every merge becomes a bypass.
 
 On drift, report and do not correct. There are three legitimate resolutions, and each needs the user's choice: update `.agents/project.yaml` to match the host, change the host (`bun run git:policy apply`, a dry run until `--yes`), or accept the divergence in `git_strategy.policy.accepted_divergences` and record why in this project's own `.agents/instructions/agent-project.md` (`## Git Strategy (this repository)`).
 
-`git:policy apply` refuses to remove a guard, lower the approval bar, turn off code-owner review, or widen the merge methods unless `--allow-loosening` is passed for that specific give-up.
+`git:policy apply` refuses to remove a guard, lower the approval bar, turn off code-owner review, widen the merge methods, or drop a branch the host ruleset covers unless `--allow-loosening` is passed for that specific give-up. It keeps the host's branch list by default; dropping refs also needs `--narrow-refs`.
 
 ---
 
@@ -247,6 +247,7 @@ Vocabulary: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`,
 
 Commit rules, on every commit:
 
+- Before the first commit of a change, run `bun run edd plan`: it prints the depth the change takes, the agentic checks it needs with the command each one runs, and the next command (`.agents/skills/edd/SKILL.md`).
 - One commit, one responsibility: bundled changes cannot be reverted or blamed surgically.
 - Explicit paths only (see Compact Rules), so `.env` files, credentials and unrelated work cannot ride along. A secret committed once stays in history for good.
 - PBI ladder guard (repos running the `.context/PBI/` cache, `.agents/instructions/agent-local-context-pbi.md`). After staging, run `git diff --cached --name-only | grep '^\.context/'`. Anything staged there must be one of the three `[COMMIT]`-tier paths (`.context/PBI/README.md`, `.context/PBI/templates/**`, `.context/PBI/epics/*/test-specs/**`). Every other match is `[SYNC]` cache that leaked past the ignore ladder: a directory like `stories/` reads as untracked in `git status`, and an explicit-path `git add` descends straight past the exclusion. Unstage it (`git restore --staged <path>`) before the commit proceeds. A commit that touches no `.context/` path skips the check.

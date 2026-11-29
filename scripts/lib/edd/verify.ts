@@ -5,12 +5,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parse as parseYaml } from 'yaml';
+
 import { EVIDENCE_SUBJECT_PREFIX, looksLikeEvidence, readEvidenceMessage } from './attest.ts';
-import { ALLOWED_SIGNERS, ALWAYS_GATE_KEYS, canonical, DEPTHS, gateKeysTouched, loadContract, readProjectDoc, refReader, sha256 } from './contract.ts';
-import { changeDepth, depthRank, raiseForGateKeys, requiredAgentic } from './depth.ts';
+import { withReachedConfigs } from './configs.ts';
+import { ALLOWED_SIGNERS, ALWAYS_GATE_KEYS, canonical, DEPTHS, gateKeysTouched, loadContract, PROJECT_YAML, readProjectDoc, refReader, sha256 } from './contract.ts';
+import { changeDepth, depthRank, gatePathsTouched, globMatch, raiseForGateKeys, requiredAgentic } from './depth.ts';
 import { changedFiles, commitMessage, EMPTY_TREE, git, mergeBase, parentsOf, rangeCount, rangeLog, showFile, treeOf } from './git.ts';
 import { DiffTooLarge, MAX_DIFF_BYTES, patchId } from './patch-id.ts';
-import { BOILERPLATE_REPOS, listsASigner, listsOnlyMaintainer, MAINTAINER_KEYS, signerKeys, signersAt, signersEntry, SYMLINK_REFUSED } from './signers.ts';
+import { BOILERPLATE_REPO_IDS, BOILERPLATE_REPOS, listsASigner, listsOnlyMaintainer, MAINTAINER_KEYS, signerKeys, signersAt, signersEntry, SYMLINK_REFUSED } from './signers.ts';
 
 export const MAX_COMMITS = 2000;
 
@@ -155,6 +158,18 @@ function scriptsAt(cwd: string, ref: string): Record<string, unknown> | null {
   catch { return null; }
 }
 
+const TOOL_CONFIG_KEYS = ['prettier', 'eslintConfig'];
+
+function packageAt(cwd: string, ref: string, path: string): Record<string, unknown> | null {
+  const raw = showFile(cwd, ref, path);
+  if (raw === null) { return {}; }
+  try {
+    const pkg = (path.endsWith('.yaml') ? parseYaml(raw) : JSON.parse(raw)) as unknown;
+    return pkg !== null && typeof pkg === 'object' && !Array.isArray(pkg) ? pkg as Record<string, unknown> : {};
+  }
+  catch { return null; }
+}
+
 function scriptValue(scripts: Record<string, unknown> | null, name: string): string {
   return scripts === null ? 'unreadable package.json' : canonical(scripts[name]);
 }
@@ -179,11 +194,49 @@ export function gateKeysChanged(cwd: string, base: string, head: string, loaded:
     if (scriptValue(before, name) !== scriptValue(after, name)) { keys.push(`package.json scripts.${name}`); }
   }
   if (reach.opaque && canonical(before) !== canonical(after)) { keys.push(OPAQUE_SCRIPTS_KEY); }
+  for (const path of changedFiles(cwd, fork, head).filter(f => /(?:^|\/)package\.(?:json|yaml)$/.test(f))) {
+    const was = packageAt(cwd, fork, path);
+    const now = packageAt(cwd, head, path);
+    for (const key of TOOL_CONFIG_KEYS) {
+      if (was === null || now === null ? was !== now : canonical(was[key]) !== canonical(now[key])) { keys.push(`${path} ${key}`); }
+    }
+  }
   return keys;
 }
 
-export function changeDepthWithKeys(cwd: string, base: string, files: string[], head: string, loaded: LoadedContract, raise: Depth | null = null): { depth: Depth, reasons: string[] } {
-  return raiseForGateKeys(changeDepth(files, loaded.contract.depth, raise), gateKeysChanged(cwd, base, head, loaded));
+export const GATE_REVIEW: AgenticCheck = { id: 'gate-review', kind: 'review', tool: null, envs: ['local'], min_depth: 'standard' };
+
+function keyFile(key: string): string {
+  if (key.startsWith('package.json ')) { return 'package.json'; }
+  const own = key.match(/^(\S*package\.(?:json|yaml)) (?:prettier|eslintConfig)$/);
+  return own ? own[1] : PROJECT_YAML;
+}
+
+export interface Requirement { depth: Depth, reasons: string[], files: string[], required: AgenticCheck[] }
+
+export function changeDepthWithKeys(cwd: string, base: string, files: string[], head: string, loaded: LoadedContract, raise: Depth | null = null): Requirement {
+  const reach = withReachedConfigs(cwd, base, head, files);
+  const keys = gateKeysChanged(cwd, base, head, loaded);
+  const gatePaths = gatePathsTouched(reach.files, loaded.contract.human.paths);
+  const d = raiseForGateKeys(changeDepth(reach.files, loaded.contract.depth, raise), keys);
+  let depth = d.depth;
+  const reasons = [...d.reasons, ...reach.reasons];
+  const { agentic } = loaded.contract;
+  let required = requiredAgentic(agentic, depth, reach.files);
+  const gateFiles = [...new Set([...gatePaths, ...keys.map(keyFile)])];
+  const uncovered = gateFiles.filter(f => !required.some(c => !c.paths || c.paths.some(p => globMatch(p, f))));
+  if (uncovered.length > 0) {
+    if (depthRank(depth) < depthRank('standard')) { depth = 'standard'; }
+    if (agentic.length > 0) {
+      required = [...required, ...agentic.filter(c => !required.includes(c))];
+      reasons.push(`no agentic check of the base contract covers the gate change (${uncovered.slice(0, 5).join(', ')}), so every agentic check it declares applies`);
+    }
+    else {
+      required = [GATE_REVIEW];
+      reasons.push(`the base contract declares no agentic check, so the gate change (${uncovered.slice(0, 5).join(', ')}) needs the built-in ${GATE_REVIEW.id} check: a tester's verdict on the change itself`);
+    }
+  }
+  return { depth, reasons, files: reach.files, required };
 }
 
 export function isEvidenceCommit(cwd: string, sha: string): boolean {
@@ -251,10 +304,11 @@ export function checkSignature(cwd: string, sha: string, allowedSigners: string 
   finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-export function untouchedCopy(cwd: string, ref: string, slug: string | null): boolean {
+export function untouchedCopy(cwd: string, ref: string, slug: string | null, repoId: number | null = null): boolean {
   if (slug !== null && BOILERPLATE_REPOS.includes(slug.toLowerCase())) { return false; }
+  if (repoId !== null && BOILERPLATE_REPO_IDS.includes(repoId)) { return false; }
   if (!listsOnlyMaintainer(signersAt(cwd, ref))) { return false; }
-  const versions = git(cwd, ['log', '--format=%H', ref, '--', ALLOWED_SIGNERS]).out.split('\n').map(s => s.trim()).filter(Boolean);
+  const versions = git(cwd, ['log', '--full-history', '--format=%H', ref, '--', ALLOWED_SIGNERS]).out.split('\n').map(s => s.trim()).filter(Boolean);
   if (versions.length > MAX_COMMITS) { return false; }
   for (const sha of versions) {
     const text = signersAt(cwd, sha);
@@ -289,7 +343,7 @@ export function verifyAgentic(input: VerifyInput): AgenticVerdict {
   const keyed = changeDepthWithKeys(cwd, base, files, head, loaded);
   const depth = keyed.depth;
   const reasons = firstSigner ? [...keyed.reasons, copy ? `${ALLOWED_SIGNERS} gets a first signer of its own while the base lists only the boilerplate maintainer's key and the copy never delivered under evidence: the file itself needs no signed evidence (trusted on first use)` : `${ALLOWED_SIGNERS} gets its first signer while the base lists none: the file itself needs no signed evidence (trusted on first use)`] : keyed.reasons;
-  const required = requiredAgentic(loaded.contract.agentic, depth, files);
+  const required = keyed.required;
   const verdict: AgenticVerdict = { ok: true, required: required.map(r => r.id), depth, depthReasons: reasons, patchId: pid, evidenceCommit: null, signature: 'absent', signer: null, checks: [], problems: [] };
   if (files.includes(ALLOWED_SIGNERS) && signersEntry(cwd, head) === 'symlink') { verdict.problems.push(SYMLINK_REFUSED); verdict.ok = false; }
   const evidence = findEvidenceCommit(cwd, base, head);
