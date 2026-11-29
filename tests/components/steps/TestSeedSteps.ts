@@ -94,6 +94,7 @@ export class TestSeedSteps extends TestContext {
   private async finishPassedRun(args: { api: ApiFixture, testId: string, environmentId: string }): Promise<void> {
     const { api, testId, environmentId } = args;
     const [, started] = await api.runs.startRun({ testId, environmentId });
+    this.createdRuns.push({ api, id: started.run.id });
     for (const atc of started.run.atcs) {
       for (const runStep of atc.steps) {
         await api.runs.markStep({ runId: started.run.id, stepId: runStep.id, status: 'passed' });
@@ -135,6 +136,7 @@ export class TestSeedSteps extends TestContext {
     const { api, testId, environmentId, failedStep } = args;
     const [, started] = await api.runs.startRun({ testId, environmentId });
     const { run } = started;
+    this.createdRuns.push({ api, id: run.id });
     const atcs: ExpectedRunAtc[] = [];
     for (const atc of run.atcs) {
       const steps: ExpectedRunStep[] = [];
@@ -285,7 +287,7 @@ export class TestSeedSteps extends TestContext {
       }
     }
     if (errors.length > 0) {
-      throw new AggregateError(errors, `teardown failed: could not abort Run ids [${failedRunIds.join(', ')}], archive Test ids [${failedIds.join(', ')}], close plan ids [${failedPlanIds.join(', ')}], archive milestone ids [${failedMilestoneIds.join(', ')}] or archive module ids [${failedModuleIds.join(', ')}]`);
+      throw new AggregateError(errors, `teardown failed: could not abort Run ids [${failedRunIds.join(', ')}], close plan ids [${failedPlanIds.join(', ')}], archive milestone ids [${failedMilestoneIds.join(', ')}], archive Test ids [${failedIds.join(', ')}] or archive module ids [${failedModuleIds.join(', ')}]`);
     }
   }
 }

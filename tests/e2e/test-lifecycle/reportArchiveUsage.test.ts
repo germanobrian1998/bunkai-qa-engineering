@@ -107,6 +107,14 @@ test.describe('BK-596: report the usage and the Runs of an archived Test', () =>
         expect(read.test.run_count, 'the Test run_count counts the finished Runs only').toBe(row.expectedRuns);
         expect(history, 'the Run history lists the finished Runs only').toHaveLength(row.expectedRuns);
         expect(read.test.archived_at, 'the cancelled dialog left the Test live').toBeNull();
+
+        await kata.ui.testDetail.open({ projectSlug: arena.project.slug, testId: seed.id, workspaceId: arena.workspaceId });
+        if (row.expectedRuns === 0) {
+          await kata.ui.testDetail.expectRunHistoryEmpty();
+        }
+        else {
+          await kata.ui.testDetail.expectRunHistoryRows({ runIds: history.map(item => item.id), passed: row.expectedRuns, failed: 0, aborted: 0 });
+        }
       },
     );
   }

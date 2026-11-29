@@ -19,6 +19,7 @@ export class RunDetailPage extends UiBase {
   async goto(args: { projectSlug: string, workspaceId: string, runId: string }): Promise<void> {
     await this.page.context().addCookies([activeWorkspaceCookie({ name: ACTIVE_WORKSPACE_COOKIE, workspaceId: args.workspaceId, hostUrl: this.baseUrl })]);
     await this.page.goto(this.buildUrl(`/projects/${args.projectSlug}/runs/${args.runId}`), { waitUntil: 'commit' });
+    await expect(this.page.getByTestId('runner-view')).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
     await expect(this.page.getByTestId('runner-title')).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
   }
 

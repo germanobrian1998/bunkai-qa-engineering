@@ -51,6 +51,10 @@ test.describe('BK-596: read the evidence of an archived Test', () => {
       expect(archived.test.archived_at, 'precondition: the Test is archived').not.toBeNull();
       expect(archived.test.run_count, 'precondition: the Test has 2 finished Runs').toBe(2);
       const place = { projectSlug: arena.project.slug, workspaceId: arena.workspaceId };
+      const [firstRun, secondRun] = runs;
+      const failedSteps = (run: typeof firstRun): number => run.atcs.flatMap(chained => chained.steps).filter(recorded => recorded.status === 'failed').length;
+      expect(failedSteps(firstRun), 'precondition: the first Run recorded no failed step').toBe(0);
+      expect(failedSteps(secondRun), 'precondition: the second Run recorded exactly one failed step').toBe(1);
 
       for (const run of runs) {
         await kata.ui.runDetail.readPastRunInFull({ ...place, run });
@@ -60,7 +64,7 @@ test.describe('BK-596: read the evidence of an archived Test', () => {
       expect(history.map(item => item.id).sort(), 'the Run history API lists both Runs').toEqual(runs.map(run => run.id).sort());
       expect(history.map(item => item.status).sort(), 'the Run history API keeps the passed and the failed verdict').toEqual(['failed', 'passed']);
       await kata.ui.testDetail.open({ ...place, testId: seed.id });
-      await kata.ui.testDetail.expectRunHistoryRows({ runIds: runs.map(run => run.id), passed: 1, failed: 1 });
+      await kata.ui.testDetail.expectRunHistoryRows({ runIds: runs.map(run => run.id), passed: 1, failed: 1, aborted: 0 });
     },
   );
 
