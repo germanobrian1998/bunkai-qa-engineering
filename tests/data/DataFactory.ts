@@ -139,6 +139,10 @@ export class DataFactory {
       ],
     };
   }
+
+  static createInvalidToken(): string {
+    return `bk_pat_${faker.string.alphanumeric(12)}.${faker.string.alphanumeric(40)}`;
+  }
 }
 
 export default DataFactory;

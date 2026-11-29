@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-11-29T15:37:32.628Z",
+  "generatedAt": "2026-11-29T21:54:34.088Z",
   "components": {
     "api": [
       {
@@ -115,17 +115,22 @@
           {
             "id": "BK-1983",
             "method": "probeReportParameters",
-            "line": 251
+            "line": 267
           },
           {
             "id": "BK-2158",
             "method": "refuseRunFromArchivedTest",
-            "line": 286
+            "line": 302
           },
           {
             "id": "BK-2178",
             "method": "holdRunReadsAfterArchive",
-            "line": 299
+            "line": 315
+          },
+          {
+            "id": "BK-2776",
+            "method": "refuseReportWithoutValidCredential",
+            "line": 251
           }
         ]
       },
@@ -429,6 +434,7 @@
         "assertComposition",
         "discoverProject",
         "mintBearer",
+        "openAnonymousApi",
         "openMemberSession",
         "openOwnerSession",
         "readAllRunIds",
@@ -467,7 +473,7 @@
   ],
   "summary": {
     "totalComponents": 22,
-    "totalATCs": 45,
+    "totalATCs": 46,
     "apiComponents": 12,
     "uiComponents": 10,
     "stepsModules": 6
