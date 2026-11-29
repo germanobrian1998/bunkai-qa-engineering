@@ -1,10 +1,10 @@
 # ADR-0029 — Frozen discovered fixtures for run-reporting tests
 
-- **Status:** Proposed
+- **Status:** Accepted (by the owner, 2026-11-29)
 - **Date:** 2026-11-21
-- **Deciders:** Project owner, during `/test-automation BK-225` Phase 2 (2026-11-21), after the project-limit blocker
+- **Deciders:** Project owner, during `/test-automation BK-225` Phase 2 (2026-11-21), after the project-limit blocker; approved in session on 2026-11-29
 - **Tags:** test-data, fixtures, isolation, run-reporting
-- **Supersedes:** —
+- **Supersedes:** ADR-0010 (§Decision 2, run-reporting tests only)
 - **Superseded by:** —
 
 ---
@@ -22,7 +22,7 @@ The projects that `/sprint-testing` built for BK-225 on 2026-11-17 already hold 
 Run-reporting tests will read fixed, pre-built fixture projects. They will not create projects or seed runs.
 
 1. Each test Discovers its fixture project by its fixed name and checks the run composition it depends on before it acts.
-2. If the composition differs from the recorded recipe, the test fails as "fixture broken" and names the project and the counts it found. It never repairs or tops up the fixture.
+2. If the composition differs from the recorded recipe, the test fails as "fixture drift or report endpoint regression" and names the project, the counts it found and the counts it expected. A wrong count can come from a changed fixture or from a defect in the endpoint under test, so the message names both. It never repairs or tops up the fixture.
 3. Expected totals in assertions are literals from the recorded recipe, never values read from the response under test.
 4. A test that needs a state no fixture holds, and that cannot be built without mutating a fixture, takes `test.skip(true, '<reason>')` for that partition and reports the gap.
 5. The one exception is the empty first-use project for BK-1992. It is created once in the Member's own workspace, which has one free slot, and is Discovered after that.

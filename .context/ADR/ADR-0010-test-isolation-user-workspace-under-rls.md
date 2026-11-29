@@ -5,7 +5,7 @@
 - **Deciders:** Project owner, test-user decision of 2026-11-10 in the approved `/test-framework-adaptation` plan (`.context/reports/test-framework-adaptation-plan.md` §2). Revises the 2026-10-02 `/project-discovery` Proposed draft in place (it was never Accepted).
 - **Tags:** isolation, parallelization, test-data, fixtures
 - **Supersedes:** —
-- **Superseded by:** ADR-0030, for account-level profile fields only (isolated by account, with capture and restore). Per-test unique data stands for every row-level entity.
+- **Superseded by:** ADR-0029, for §Decision 2 in run-reporting tests only (frozen discovered fixtures). ADR-0030, for account-level profile fields only (isolated by account, with capture and restore). Per-test unique data stands for every row-level entity.
 
 ---
 
