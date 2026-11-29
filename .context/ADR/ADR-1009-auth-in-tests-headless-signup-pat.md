@@ -1,11 +1,11 @@
-# ADR-0009 — Auth in tests: hybrid signin, PAT as Bearer for API and cookie storageState for UI
+# ADR-1009 — Auth in tests: hybrid signin, PAT as Bearer for API and cookie storageState for UI
 
 - **Status:** Accepted
 - **Date:** 2026-11-10
 - **Deciders:** Project owner, in the approved `/test-framework-adaptation` plan (`.context/reports/test-framework-adaptation-plan.md` §2, approved 2026-11-10) and the refresh-rule decision of the same day. Revises the 2026-10-02 `/project-discovery` Proposed draft in place (it was never Accepted).
 - **Tags:** auth-in-tests, fixtures, api, e2e
 - **Supersedes:** —
-- **Superseded by:** ADR-0018, for the §Consequences claim that login has no rate limit only. The hybrid signin, credential kinds and per-run mint stand.
+- **Superseded by:** ADR-1018, for the §Consequences claim that login has no rate limit only. The hybrid signin, credential kinds and per-run mint stand.
 
 ---
 
@@ -25,7 +25,7 @@ Changing the choice later means rewriting the setups, the auth fixtures, the `ap
 
 We take the HYBRID branch:
 
-1. Obtain identity in tests only through `POST /api/v1/auth/signin` for the pre-provisioned role accounts (ADR-0010). No signup and no magic link in shared setup or in any test.
+1. Obtain identity in tests only through `POST /api/v1/auth/signin` for the pre-provisioned role accounts (ADR-1010). No signup and no magic link in shared setup or in any test.
 2. API tests use `pat.token` as `Authorization: Bearer`. `tests/setup/api-auth.setup.ts` writes it to `.auth/api-state.json`; token lifetime comes from `pat.expires_at` through `tests/utils/patLifetime.ts`; `refreshToken` is null.
 3. UI tests use the session cookies saved as `storageState` (`.auth/user.json`, written by `tests/setup/ui-auth.setup.ts`). Calls to cookie-only endpoints go through the UI fixture's request context.
 4. Refresh is a per-run mint: both setups run on every Playwright invocation, with no staleness check (project owner, option A, 2026-11-10). The PAT is requested with a 1-day expiry, which bounds the rows each run leaves behind. CI starts fresh every run, so session reuse is not applicable by design.
@@ -52,4 +52,4 @@ We take the HYBRID branch:
 - Infra map: `bun run context:map infra-context --section architecture`, `--section nfr-security`
 - Code: `tests/setup/api-auth.setup.ts`, `tests/setup/ui-auth.setup.ts`, `tests/components/api/AuthApi.ts`, `tests/components/ui/LoginPage.ts`, `tests/utils/patLifetime.ts`, `api/schemas/auth.types.ts`
 - Target code: `lib/api/auth.ts`, `lib/api/middleware/bearer.ts`, `app/api/v1/auth/`
-- ADR-0008 (browser session isolation in this repo), ADR-0010 (test isolation)
+- ADR-0008 (browser session isolation in this repo), ADR-1010 (test isolation)

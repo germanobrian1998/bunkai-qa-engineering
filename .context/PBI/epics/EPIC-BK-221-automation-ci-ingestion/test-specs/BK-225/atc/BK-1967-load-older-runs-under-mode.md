@@ -74,7 +74,7 @@ Reduction axes: none (1 row).
 ## 8. Data Context
 | Precondition | Pattern | Source | Placement | Cleanup |
 |--------------|---------|--------|-----------|---------|
-| Main fixture `qa-bk-225-fixture-20261117`: 51 automated + 10 human finished runs, plus 1 aborted run per executor | Discover | `GET /v1/workspaces/{id}/projects?slug=`, composition verified, never topped up (ADR-0029) | `beforeAll` | none, shared frozen fixture |
+| Main fixture `qa-bk-225-fixture-20261117`: 51 automated + 10 human finished runs, plus 1 aborted run per executor | Discover | `GET /v1/workspaces/{id}/projects?slug=`, composition verified, never topped up (ADR-1029) | `beforeAll` | none, shared frozen fixture |
 
 ## 9. Checklist
 - [ ] verb{Resource}{Scenario} naming

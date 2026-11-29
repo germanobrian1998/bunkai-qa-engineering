@@ -5,8 +5,8 @@ import { RUN_FIXTURES } from '@data/constants';
 import { RunFixtureSteps } from '@steps/RunFixtureSteps';
 import { expect, test } from '@TestFixture';
 
-const NO_RUNNING_REASON = 'no fixture holds a running run, and one cannot be built without mutating a fixture (ADR-0029)';
-const NO_LEGACY_REASON = 'no pre-feature run is reachable by the Owner: no API marker tells a pre-feature run apart (ADR-0029)';
+const NO_RUNNING_REASON = 'no fixture holds a running run, and one cannot be built without mutating a fixture (ADR-1029)';
+const NO_LEGACY_REASON = 'no pre-feature run is reachable by the Owner: no API marker tells a pre-feature run apart (ADR-1029)';
 
 test.describe('BK-225: Manual plus Automated equals Passed plus Failed', () => {
   let steps: RunFixtureSteps;
@@ -103,7 +103,7 @@ test.describe('BK-225: Manual plus Automated equals Passed plus Failed', () => {
     'BK-1975: should not count a running run in any total when the report totals are read given a project with a running run',
     { tag: ['@critical', '@regression'] },
     async () => {
-      // eslint-disable-next-line playwright/no-skipped-test -- fixture gap recorded in ADR-0029: no frozen project holds a running run
+      // eslint-disable-next-line playwright/no-skipped-test -- fixture gap recorded in ADR-1029: no frozen project holds a running run
       test.skip(true, NO_RUNNING_REASON);
     },
   );
@@ -112,7 +112,7 @@ test.describe('BK-225: Manual plus Automated equals Passed plus Failed', () => {
     'BK-1975: should badge a run created before the feature with its stored executor when the run is listed given a pre-feature run',
     { tag: ['@critical', '@regression'] },
     async () => {
-      // eslint-disable-next-line playwright/no-skipped-test -- fixture gap recorded in ADR-0029: no reachable pre-feature run
+      // eslint-disable-next-line playwright/no-skipped-test -- fixture gap recorded in ADR-1029: no reachable pre-feature run
       test.skip(true, NO_LEGACY_REASON);
     },
   );

@@ -119,7 +119,7 @@ None.
 | R1 | A cookie-only route refuses any `Authorization: Bearer`, and `{ api }` and `{ test }` load the `api:login` PAT into the fixture | Every cookie write returns 403 | Writes go through `DisplayNameSteps`, which builds a fresh `ApiFixture` with no Bearer; the only Bearer is the BK-2118 PAT, set on purpose |
 | R2 | Shared accounts; `workers > 1` or parallel CI jobs on the same account race on one profile | Flaky name assertions | Account split (e2e Owner, integration Admin and Member), `workers: 1`, per-test arrange |
 | R3 | Committed OpenAPI lacks the route and `user.display_name` | Types missing, red `types:check` | `bun run api:sync` first (not run by this plan) |
-| R4 | Sign-in throttle (10 per 60 s per source, ADR-0018) | 429 in setup | No spec signs in; the sessions come from the shared setups |
+| R4 | Sign-in throttle (10 per 60 s per source, ADR-1018) | 429 in setup | No spec signs in; the sessions come from the shared setups |
 | R5 | Orphan revoked PAT rows per run | Table growth | Accepted, same as BK-572 and BK-225 |
 | R6 | Staging deploy drifts from `origin/staging` code read here | Message or test-id mismatch | Literals come from the signed TCs and were checked against code; a mismatch is a product finding, not a plan change |
 | R8 | BK-2117, BK-2118 and BK-2119 (`@critical`) are in no smoke project | No smoke signal for the credential guard | Deliberate: integration display-name specs are in `ROLE_SPECS`, hence `BASE_IGNORE`, so `smoke-api` (`@critical`) never sees them, and `smoke-roles-api` (`@smoke`) selects none; they run in `integration-roles` (regression). The e2e files run under `e2e` and `smoke-ui`, whose `@critical` grep picks BK-2100 and all five BK-2101 rows |

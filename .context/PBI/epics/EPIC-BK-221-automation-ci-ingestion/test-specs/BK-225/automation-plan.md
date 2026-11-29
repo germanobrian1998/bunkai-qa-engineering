@@ -4,7 +4,7 @@
 > Type: e2e (5 TCs, two of them hybrid UI + API) + integration (2 TCs)
 > Sprint: n/a (regression automation of a QA-tested Story)
 > Created: 2026-11-21
-> Status: approved, revised 2026-11-21 for frozen fixtures (ADR-0029); implemented
+> Status: approved, revised 2026-11-21 for frozen fixtures (ADR-1029); implemented
 > Code rule: no comments in code (Critical Rule #18). Only toolchain directives and one-line WHY a reader would get wrong. Page IDs, endpoints and counts live in this plan and the atc/*.md files, not in the code.
 
 ## 1. Ticket Summary
@@ -15,11 +15,11 @@
 - Screen under test: `/projects/{projectSlug}/runs` (client view `ProjectRunsReportView`).
 - Code evidence (read-only, `origin/staging` of `../upex-bunkai-tms`; the checked-out branch is behind and has none of BK-225): `lib/runs/run-mode.ts` (`executorsForMode`, `resolveModeFilter`), `lib/runs/report-view.ts` (empty-state precedence, copy), `lib/runs/report-validation.ts` (`isCalendarDate`, BK-1990), `app/api/v1/projects/[id]/runs/report/route.ts` (`requires: ['atc:read']`, P0002 to 404), `components/runs/ProjectRunsReportView.tsx`, `components/runs/RunModeBadge.tsx`.
 - Types: `api/openapi-types.ts` already holds `RunReportPage`, `RunReportTotals` (with `manual`, `automated`), `RunCreateBody`, `RunSubmissionBody`. `bun run api:sync` is NOT required to start; run it once at the beginning of Code to confirm the committed types match staging (not run by this plan). New facade `api/schemas/runs.types.ts` (+ `index.ts` export) is needed.
-- Dependencies (other tickets): none to wait for. Run data comes from frozen fixtures built during sprint testing (section 4, ADR-0029).
+- Dependencies (other tickets): none to wait for. Run data comes from frozen fixtures built during sprint testing (section 4, ADR-1029).
 
 ## 2. Architecture Decisions
 
-> ADR promotion check (adr-doctrine section 1): D2 (frozen discovered fixtures instead of per-test data) passes the three gates and is recorded as ADR-0029. Everything else is ticket-local.
+> ADR promotion check (adr-doctrine section 1): D2 (frozen discovered fixtures instead of per-test data) passes the three gates and is recorded as ADR-1029. Everything else is ticket-local.
 
 ### Component Strategy
 
@@ -28,7 +28,7 @@ Manifest check (kata-manifest.json, generated 2026-11-19): api components Activi
 | Decision | Value | Rationale |
 |----------|-------|-----------|
 | D1 Components | New: `RunsApi` (report ATCs and `getReport`), `RunsReportPage`, `RunFixtureSteps`. `WorkspaceApi` gains `findProjectBySlug`. Reused: `AuthApi` (`provisionToken` extended with an optional `name`, so BK-225 tokens are revocable apart from BK-572 ones). No `ProjectApi` or `AuthoringApi`: nothing is created, so there is no authoring chain | One component per resource (KATA layer 3) |
-| D2 Run data policy | Frozen discovered fixtures (ADR-0029). No project is created and no run is seeded. Each test Discovers its project by fixed name, checks the composition it depends on (`RunFixtureSteps.assertComposition`, every executor x outcome count) and fails "fixture broken: <project> holds <counts>, expected <counts>" on drift. It never tops up. Expected totals are literals from the recipes in section 4. A state no fixture holds is `test.skip(true, reason)` for that partition. The one creation is the empty project of BK-1992, made once by hand in the Member's own workspace | The Owner workspace is on the community plan (3 projects, all used): `POST /projects` answers 422 `project_limit_reached`. Supersedes the first draft of ADR-0029 (generated projects). Cost: shared mutable data, a manual change to a fixture fails the tests until restored |
+| D2 Run data policy | Frozen discovered fixtures (ADR-1029). No project is created and no run is seeded. Each test Discovers its project by fixed name, checks the composition it depends on (`RunFixtureSteps.assertComposition`, every executor x outcome count) and fails "fixture broken: <project> holds <counts>, expected <counts>" on drift. It never tops up. Expected totals are literals from the recipes in section 4. A state no fixture holds is `test.skip(true, reason)` for that partition. The one creation is the empty project of BK-1992, made once by hand in the Member's own workspace | The Owner workspace is on the community plan (3 projects, all used): `POST /projects` answers 422 `project_limit_reached`. Supersedes the first draft of ADR-1029 (generated projects). Cost: shared mutable data, a manual change to a fixture fails the tests until restored |
 | D3 Credentials | One Owner cookie session (`.auth/role-owner.json`) reads `GET /v1/me` and mints workspace-bound `atc:read` PATs (name `kata-bk225-fixture`, 1 day), revoked in `afterAll`. The Member cookie session (`.auth/role-member.json`) reaches the Member-workspace projects (API and, for BK-1992, the browser through `test.use({ storageState })` plus the `bk_active_ws` cookie) | `POST /tokens` is cookie-only; no `run:execute` or `atc:write` is needed because nothing is written |
 | D4 Project config | Add `**/runs/report/**` to the role-project matchers and to `BASE_IGNORE` in `playwright.config.ts` (the `e2e-roles`, `integration-roles`, `smoke-roles-ui`, `smoke-roles-api` projects), exactly as `workspace/members` is handled today. All seven files live under `tests/{e2e,integration}/runs/report/`. Config edit is part of the first implementation commit | The role state file only exists in the role projects (staging only). Without the ignore the same files would also run in plain `e2e`/`integration` and fail on a missing file |
 | D5 Verification surface | Three oracles for totals: (1) the API response, (2) the UI chips, (3) the fixture recipe (literal counts recorded in `tests/data/constants.ts`, verified by `assertComposition` and by the DB MCP). The signed "database count" is performed at Code time through the read-only DB MCP and attached to the PR evidence; test code has no DB client and the runs table exposes no grants to `anon` or `authenticated` (checked with the DB MCP, read-only), so a data-API oracle is not possible | Lying-test guard: no expected value is derived from the response under test |
@@ -62,7 +62,7 @@ Locators inline in the ATC; promote to a `private readonly` arrow function only 
 |--------|-------|
 | Endpoint(s) | Under test: `GET /v1/projects/{id}/runs/report`. Setup (reads and the PAT only): `POST /v1/tokens`, `DELETE /v1/tokens/{id}`, `GET /v1/workspaces/{id}/projects?slug=` (Discover a fixture project), `GET /v1/me` (active workspace). Paths are relative to `config.apiUrl`, which already ends in `/api` |
 | OpenAPI Type(s) | `RunReportPage`, `RunReportItem`, `RunReportTotals`, `RunCreateBody`, `Run`, `RunFinishBody`, `RunAbortBody`, `RunSubmissionBody`, `CreateTokenBody`, `ErrorEnvelope`; facades `api/schemas/runs.types.ts`, additions to `workspace.types.ts` |
-| Auth Required | Yes. Owner cookie for token mint and fixture discovery (reads only, ADR-0029); workspace-bound PAT as Bearer for runs and the report; a PAT without `atc:read` for BK-1982 |
+| Auth Required | Yes. Owner cookie for token mint and fixture discovery (reads only, ADR-1029); workspace-bound PAT as Bearer for runs and the report; a PAT without `atc:read` for BK-1982 |
 | Return Pattern | GET/DELETE `[APIResponse, TBody]`; POST `[APIResponse, TBody, TPayload]`; UI ATCs return `void` |
 
 ## 3. ATC Registry
@@ -99,14 +99,14 @@ Convention note: BK-1974, BK-1975, BK-1982 and BK-1983 have one TC but, in the f
 
 ## 4. Test Data Strategy
 
-Frozen discovered fixtures (ADR-0029). Pattern for every row: Discover by fixed slug, verify the recipe, never write. Recipes are literals in `tests/data/constants.ts` (`RUN_FIXTURES`) and were confirmed against the database with the read-only DB MCP on 2026-11-21.
+Frozen discovered fixtures (ADR-1029). Pattern for every row: Discover by fixed slug, verify the recipe, never write. Recipes are literals in `tests/data/constants.ts` (`RUN_FIXTURES`) and were confirmed against the database with the read-only DB MCP on 2026-11-21.
 
 | Fixture (slug) | Workspace | Recipe (executor: outcome counts) | Used by |
 |----------------|-----------|-----------------------------------|---------|
 | `qa-bk-225-fixture-20261117` | QA Bunkai (Owner) | human: 7 passed, 3 failed, 1 aborted; agent: 20 passed, 6 failed, 1 aborted; ci: 20 passed, 5 failed, 1 aborted (64 runs; 51 automated + 10 manual finished) | BK-1963, BK-1967, BK-1982, BK-1983, sibling of BK-1974 |
 | `qa-bk-225-fixture-20261117-manual-only` | QA Bunkai (Owner) | human: 3 passed, 2 failed, 4 aborted; agent: 1 passed, 1 failed; ci: 1 aborted (12 runs, no running run) | BK-1975, project A of BK-1974 |
 | `qa-bk-225-fixture-20261117-automated-onl` | QA Member Second (Member) | agent: 2 passed; ci: 1 passed | foreign project of BK-1974 |
-| `kata-bk225-empty-runs` | QA Member Second (Member) | no runs. Created once by hand (the only creation, ADR-0029 rule 5), never seeded | BK-1992 |
+| `kata-bk225-empty-runs` | QA Member Second (Member) | no runs. Created once by hand (the only creation, ADR-1029 rule 5), never seeded | BK-1992 |
 
 Literals derived from the recipes (counts of Passed and Failed only; aborted rows are listed, not counted):
 
@@ -238,7 +238,7 @@ Test-level assertions: all four chips read 0; the Member's `getReport` returns `
 
 ## 9. Risks
 
-- Shared staging data: the frozen fixtures are long-lived and shared; a run added or removed by a person or by another test fails the tests loudly with "fixture broken" until the fixture is restored by hand (ADR-0029). The tests never write, so they add no permanent data.
+- Shared staging data: the frozen fixtures are long-lived and shared; a run added or removed by a person or by another test fails the tests loudly with "fixture broken" until the fixture is restored by hand (ADR-1029). The tests never write, so they add no permanent data.
 - The BK-1967 and BK-1963 row counts include aborted runs (BK-1967: 53 rows, which include 2 aborted automated runs; BK-1963 Manual: 11); a new aborted run changes them.
 - The Runs page resolves the project through the active-workspace cookie; if the Owner's active workspace changes between discovery and navigation the page returns 404. The Steps read `GET /v1/me`; BK-1992 sets the `bk_active_ws` cookie for the Member.
 - Local, staging and production share one Supabase project (Master Test Plan): the human sweeps (4 hours) and agent sweeps (60 minutes) can abort a running run in a fixture; the fixtures hold none today.

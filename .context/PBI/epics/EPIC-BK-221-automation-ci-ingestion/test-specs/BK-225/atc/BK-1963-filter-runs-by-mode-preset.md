@@ -16,7 +16,7 @@
 async filterRunsByMode(args: { mode: 'manual' | 'automated', expectedRows: number })
 ```
 Fixed assertions:
-- the listed row count equals `expectedRows` (11 Manual, 50 Automated page 1: run ids are not literal under a frozen fixture, ADR-0029)
+- the listed row count equals `expectedRows` (11 Manual, 50 Automated page 1: run ids are not literal under a frozen fixture, ADR-1029)
 - every row has `run-mode-badge` with `data-mode` equal to the mode, visible text Manual or Automated, and an icon (svg) inside
 - the Executor cell of every row reads Human (manual) or Agent / CI (automated)
 - `report-executor-human` is pressed for manual; `report-executor-agent` and `report-executor-ci` are pressed and `report-executor-human` is not for automated; the Mode button of the chosen mode is pressed and `report-filter-mode` has `data-mode-state` equal to the mode

@@ -39,7 +39,7 @@ Recipe (fixture `qa-bk-225-fixture-20261117-manual-only`): human 3 passed, 2 fai
 | Status Aborted | `status=aborted` | 0 | 0 | 0 | 0 | aborted (5 rows) |
 - UI chips (`report-total-passed|failed|manual|automated`) equal the API totals after applying the same filters in the view; no Aborted chip; Status Aborted shows four zeros with one aborted row
 - recipe oracle: the same counts derive from the manual-only fixture recipe; DB MCP count by executor_mode recorded at Code time (O3)
-- running run not counted and legacy run (O2): two extra rows, each `test.skip(true, reason)`: no fixture holds a running run, and no reachable pre-feature run exists (ADR-0029 rule 4)
+- running run not counted and legacy run (O2): two extra rows, each `test.skip(true, reason)`: no fixture holds a running run, and no reachable pre-feature run exists (ADR-1029 rule 4)
 
 ## 5. Code Template
 ```typescript

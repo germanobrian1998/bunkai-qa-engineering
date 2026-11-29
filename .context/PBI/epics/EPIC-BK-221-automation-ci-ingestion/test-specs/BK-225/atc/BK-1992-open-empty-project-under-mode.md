@@ -62,7 +62,7 @@ BVA: N/A.
 ## 8. Data Context
 | Precondition | Pattern | Source | Placement | Cleanup |
 |--------------|---------|--------|-----------|---------|
-| Never-run project `kata-bk225-empty-runs` in the Member's own workspace | Discover (created once by hand, the only creation allowed by ADR-0029 rule 5) | Member cookie, `GET /v1/workspaces/{id}/projects?slug=` | `beforeAll` | none |
+| Never-run project `kata-bk225-empty-runs` in the Member's own workspace | Discover (created once by hand, the only creation allowed by ADR-1029 rule 5) | Member cookie, `GET /v1/workspaces/{id}/projects?slug=` | `beforeAll` | none |
 
 ## 9. Checklist
 - [ ] verb{Resource}{Scenario} naming

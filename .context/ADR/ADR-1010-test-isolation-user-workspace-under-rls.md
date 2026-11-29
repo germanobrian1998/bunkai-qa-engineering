@@ -1,11 +1,11 @@
-# ADR-0010 — Test isolation: pre-provisioned role accounts and per-test unique data in the QA workspace, under RLS
+# ADR-1010 — Test isolation: pre-provisioned role accounts and per-test unique data in the QA workspace, under RLS
 
 - **Status:** Accepted
 - **Date:** 2026-11-10
 - **Deciders:** Project owner, test-user decision of 2026-11-10 in the approved `/test-framework-adaptation` plan (`.context/reports/test-framework-adaptation-plan.md` §2). Revises the 2026-10-02 `/project-discovery` Proposed draft in place (it was never Accepted).
 - **Tags:** isolation, parallelization, test-data, fixtures
 - **Supersedes:** —
-- **Superseded by:** ADR-0029, for §Decision 2 in run-reporting tests only (frozen discovered fixtures). ADR-0030, for account-level profile fields only (isolated by account, with capture and restore). Per-test unique data stands for every row-level entity.
+- **Superseded by:** ADR-1029, for §Decision 2 in run-reporting tests only (frozen discovered fixtures). ADR-1030, for account-level profile fields only (isolated by account, with capture and restore). Per-test unique data stands for every row-level entity.
 
 ---
 
@@ -13,7 +13,7 @@
 
 Bunkai is multi-tenant by workspace. Row Level Security is enabled on every table and membership checks go through SECURITY DEFINER helpers (`supabase/migrations/0005_rls_helpers.sql`), so a user sees and changes only the workspaces they belong to, with role levels `viewer` < `member` < `admin` < `owner`. A workspace and its owner membership are created atomically by `POST /api/v1/workspaces`.
 
-There is no API to delete users, workspaces or projects, and no transactional reset is available to tests (the app reaches the database only through PostgREST). The first proposal gave each worker a fresh user from `signup`; that is no longer possible because signup requires a 6-digit email OTP before any session or PAT exists (ADR-0009). Four staging accounts already exist in the QA workspace, one per role.
+There is no API to delete users, workspaces or projects, and no transactional reset is available to tests (the app reaches the database only through PostgREST). The first proposal gave each worker a fresh user from `signup`; that is no longer possible because signup requires a 6-digit email OTP before any session or PAT exists (ADR-1009). Four staging accounts already exist in the QA workspace, one per role.
 
 ## Decision
 
@@ -41,4 +41,4 @@ There is no API to delete users, workspaces or projects, and no transactional re
 - Domain map: `bun run context:map business-domain-context --section term-workspace`
 - Code: `tests/data/DataFactory.ts`, `tests/components/api/WorkspaceApi.ts`, `.env.schema`
 - Target code: `supabase/migrations/0001_tenancy.sql`, `supabase/migrations/0005_rls_helpers.sql`, `app/api/v1/workspaces/route.ts`
-- ADR-0009 (auth in tests)
+- ADR-1009 (auth in tests)

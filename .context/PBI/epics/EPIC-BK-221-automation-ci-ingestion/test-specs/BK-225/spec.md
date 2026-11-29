@@ -11,7 +11,7 @@
 
 ## Summary
 
-Automates the seven signed Candidate TCs that guard the Mode filter (a preset over the Executor filter), the per-mode totals contract of `GET /api/v1/projects/{id}/runs/report`, its project isolation, its PAT scope gate, its parameter validation (prior bug BK-1990) and the first-use state of a zero-run project (prior bug BK-1991). Three TCs are API-only (BK-1982, BK-1983, plus the API oracle of BK-1975), four drive the project Runs view. Run data is the hard part: no run or project can be deleted and the Owner workspace is at its project limit, so the tests read frozen discovered fixtures (ADR-0029, `automation-plan.md` section 4).
+Automates the seven signed Candidate TCs that guard the Mode filter (a preset over the Executor filter), the per-mode totals contract of `GET /api/v1/projects/{id}/runs/report`, its project isolation, its PAT scope gate, its parameter validation (prior bug BK-1990) and the first-use state of a zero-run project (prior bug BK-1991). Three TCs are API-only (BK-1982, BK-1983, plus the API oracle of BK-1975), four drive the project Runs view. Run data is the hard part: no run or project can be deleted and the Owner workspace is at its project limit, so the tests read frozen discovered fixtures (ADR-1029, `automation-plan.md` section 4).
 
 ## Test Cases
 
@@ -37,11 +37,11 @@ Automates the seven signed Candidate TCs that guard the Mode filter (a preset ov
 ## Automation Plan
 
 **Order** (Playwright runs files alphabetically with `workers: 1`, inside each project):
-1. API-only, read-mostly first: `gateReportByPatScope` (BK-1982), `rejectInvalidReportParams` (BK-1983). Both read the main frozen fixture; neither writes (ADR-0029).
+1. API-only, read-mostly first: `gateReportByPatScope` (BK-1982), `rejectInvalidReportParams` (BK-1983). Both read the main frozen fixture; neither writes (ADR-1029).
 2. UI flows next: `filterRunsByMode` (BK-1963), `paginateRunsUnderMode` (BK-1967), `reconcileModeTotals` (BK-1975), `isolateProjectRuns` (BK-1974), `viewEmptyRunsProject` (BK-1992).
 
 **Shared fixtures**:
-- `RunFixtureSteps` (new Steps class): opens the Owner and Member cookie sessions, mints `atc:read` PATs, Discovers a fixture project by fixed slug and verifies its recipe with `assertComposition`; it creates and seeds nothing. Drift fails "fixture broken" (ADR-0029).
+- `RunFixtureSteps` (new Steps class): opens the Owner and Member cookie sessions, mints `atc:read` PATs, Discovers a fixture project by fixed slug and verifies its recipe with `assertComposition`; it creates and seeds nothing. Drift fails "fixture broken" (ADR-1029).
 - Main fixture `qa-bk-225-fixture-20261117` (51 automated + 10 manual finished plus 3 aborted): BK-1963, BK-1967, BK-1982, BK-1983, sibling of BK-1974.
 - `...-manual-only` (BK-1975, project A of BK-1974), `...-automated-onl` in the Member workspace (foreign project of BK-1974), `kata-bk225-empty-runs` in the Member workspace (BK-1992, the only project created, once by hand). Recipes: automation-plan.md section 4.
 
@@ -67,7 +67,7 @@ Automates the seven signed Candidate TCs that guard the Mode filter (a preset ov
 | PARAM | YES | One parameterized ATC per TC; Examples rows become `for` loops over a literal table |
 | RISK | YES | P0 for isolation and the totals invariant; nothing dropped silently |
 | OBS | YES with caveats | Zero-run state: fixture identity (a fresh project). Legacy run created before the feature: unreachable on demand, see open question O2 |
-| SEED | N/A | Frozen discovered fixtures built during sprint testing; the tests create and seed nothing (ADR-0029). The Mode derivation under test is the one the fixtures already hold. |
+| SEED | N/A | Frozen discovered fixtures built during sprint testing; the tests create and seed nothing (ADR-1029). The Mode derivation under test is the one the fixtures already hold. |
 
 ## Merged TCs
 

@@ -19,9 +19,13 @@ One row per skill this project authored: the `<aspect>-context` skills `project-
 | Skill | Trigger | Purpose |
 |---|---|---|
 
+## ADR numbering
+
+This project's own ADRs live in the `1NNN` range of `.context/ADR/`; the `0NNN` range belongs to the upstream boilerplate, whose synced files cite its own numbers. A bare `ADR-0009` or `ADR-0010` in a synced file means the upstream ADR, never this project's auth or isolation record. The allocation rule is in `.context/ADR/README.md` (How to write one).
+
 ## Auth strategy in tests
 
-Resolved by `/test-framework-adaptation`; decision record: `.context/ADR/ADR-0009-auth-in-tests-headless-signup-pat.md`.
+Resolved by `/test-framework-adaptation`; decision record: `.context/ADR/ADR-1009-auth-in-tests-headless-signup-pat.md`.
 
 - Branch: HYBRID. `POST /api/v1/auth/signin` returns session cookies, the session tokens and a PAT; the contract lives in `api/schemas/auth.types.ts`, never in a doc.
 - API tests send the PAT as `Authorization: Bearer` (state in `.auth/api-state.json`, written by `tests/setup/api-auth.setup.ts`); lifetime comes from the response, via `tests/utils/patLifetime.ts`. There is no refresh token.
@@ -32,7 +36,7 @@ Resolved by `/test-framework-adaptation`; decision record: `.context/ADR/ADR-000
 
 ## Test users and data
 
-Decision record: `.context/ADR/ADR-0010-test-isolation-user-workspace-under-rls.md`.
+Decision record: `.context/ADR/ADR-1010-test-isolation-user-workspace-under-rls.md`.
 
 - Roles are the pre-provisioned staging accounts in the QA workspace. Variable names: `.env.example` and `.env.schema` (owner required, the other roles optional). Rule #1 applies.
 - Tests create and clean up their own data with unique names (`createTestId`, `DataFactory.createWorkspace` in `tests/data/`). Parallel workers share the accounts, so a name must never be reused across tests.

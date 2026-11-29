@@ -406,7 +406,7 @@
 
         <h3>ADRs</h3>
         <ul>
-          <li>QA repo: <code>.context/ADR/ADR-0009-auth-in-tests-headless-signup-pat.md</code> and <code>ADR-0010-test-isolation-user-workspace-under-rls.md</code>, both Accepted on 2026-11-10 after the sign-up change. ADR-0009's "no rate limit" consequence predates the sign-in throttle of 2026-11-13 (see <code>discovery-gaps</code>).</li>
+          <li>QA repo: <code>.context/ADR/ADR-1009-auth-in-tests-headless-signup-pat.md</code> and <code>ADR-1010-test-isolation-user-workspace-under-rls.md</code>, both Accepted on 2026-11-10 after the sign-up change. ADR-1009's "no rate limit" consequence predates the sign-in throttle of 2026-11-13 (see <code>discovery-gaps</code>).</li>
           <li>Product repo <code>.context/ADR/</code> (the team's own decisions, cited not copied): ADR-0001 unified API authentication, ADR-0002 idempotency key scoping, ADR-0005 PAT issuance role gate, ADR-0006 consumption-side scope enforcement, ADR-0007 password auth and email OTP, ADR-0008 OAuth CSRF state, ADR-0010 Realtime transport, ADR-0012 RPC authorization invariant, ADR-0014 Stripe checkout, ADR-0015 workspace deletion (revised), ADR-0017 system cron principal, ADR-0019 run evidence file storage, ADR-0021 effective plan and billing grace, ADR-0022 membership ladder and removal (with test failpoints), ADR-0025 workspace Jira credentials in Vault, ADR-0026 automated run submission idempotency.</li>
         </ul>
 
@@ -917,7 +917,7 @@ bun run openapi:check</code></pre>
           <li>Health: <code>GET /api/v1/health</code> (liveness, no DB). Discovery banner: <code>GET /api/v1</code>. Spec: <code>GET /api/openapi</code>, whose paths carry the full <code>/api/v1/…</code> prefix and whose <code>servers</code> are bare hosts.</li>
         </ul>
         <p>
-          Test-architecture decisions built on this contract: ADR-0009 and ADR-0010 in this QA repo (both Accepted). ADR-0009's
+          Test-architecture decisions built on this contract: ADR-1009 and ADR-1010 in this QA repo (both Accepted). ADR-1009's
           per-run sign-in now has to fit the sign-in throttle (see <code>discovery-gaps</code>).
         </p>
       </section>
@@ -1204,7 +1204,7 @@ bun run start</code></pre>
           <li><strong>Production branch lag</strong>: <code>main</code> is 1,662 commits behind <code>staging</code>; when v2 will be promoted is a release decision outside the repo.</li>
           <li><strong>Cron routes</strong>: the digest (08:00 UTC) and the storage cleanup (03:00 UTC) are registered from production only, and production has no <code>vercel.json</code> yet, so neither runs anywhere on a schedule; evidence objects queued for deletion on the shared project wait for a manual <code>POST</code>. The presence of <code>CRON_SECRET</code> on staging was not checked.</li>
           <li><strong>Magic-link rail</strong>: the code still sends PKCE links (<code>app/api/v1/auth/magic-link/route.ts</code>); the stateless <code>token_hash</code> rail in <code>/auth/callback</code> is built but not switched on (release ledger BK-400, still pending). <code>business-api-context</code> <code>auth-cookie-session</code> describes the stateless rail as live: that contradicts the code.</li>
-          <li><strong>Sign-in throttle versus test login</strong>: since 2026-11-13 sign-in and confirm allow 10 attempts per 60 s per source and 10 per 15 min per account (<code>lib/auth/rate-limit.ts</code>). QA ADR-0009 mints fresh credentials on every Playwright run and lists "no rate limit" as a consequence; how many sign-ins one run makes per role account, and whether CI and local runs share a budget, is not recorded in the ADR. Source: this repo's setup files and ADR owner.</li>
+          <li><strong>Sign-in throttle versus test login</strong>: since 2026-11-13 sign-in and confirm allow 10 attempts per 60 s per source and 10 per 15 min per account (<code>lib/auth/rate-limit.ts</code>). QA ADR-1009 mints fresh credentials on every Playwright run and lists "no rate limit" as a consequence; how many sign-ins one run makes per role account, and whether CI and local runs share a budget, is not recorded in the ADR. Source: this repo's setup files and ADR owner.</li>
           <li><strong>Rate-limit source in CI</strong>: the limiter trusts only Vercel's client-address headers; a QA runner behind a NAT or a shared CI egress puts every parallel worker in one source bucket. Not measured.</li>
           <li><strong>Performance numbers</strong>: no latency, throughput or bundle-size measurement exists; SRS budgets are intent only.</li>
           <li><strong>Function time limit</strong>: no <code>maxDuration</code>; the Vercel plan's default limit for <code>after()</code> imports and exports is unknown. Source: Vercel project settings.</li>
