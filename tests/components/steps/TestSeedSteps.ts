@@ -1,7 +1,7 @@
 import type { ApiFixture } from '@ApiFixture';
 
-import type { IsolatedArena, PlanFigureSeed, SeededTest, TestLifecycleArena } from '@data/types';
-import { PLAN_FIGURES_CLOSE, PLAN_TEARDOWN, TEST_LIFECYCLE_FIXTURE } from '@data/constants';
+import type { ExpectedRunAtc, ExpectedRunStep, IsolatedArena, PlanFigureSeed, RunHistorySeed, SeededRun, SeededTest, TestLifecycleArena } from '@data/types';
+import { PLAN_FIGURES_CLOSE, PLAN_TEARDOWN, RUN_ABORT_TEARDOWN, TEST_LIFECYCLE_FIXTURE } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { TestContext } from '@TestContext';
 
@@ -25,22 +25,28 @@ interface CreatedMilestone {
   id: string
 }
 
+interface CreatedRun {
+  api: ApiFixture
+  id: string
+}
+
 export class TestSeedSteps extends TestContext {
   private readonly created: CreatedTest[] = [];
   private readonly createdPlans: CreatedPlan[] = [];
   private readonly createdMilestones: CreatedMilestone[] = [];
   private readonly createdModules: CreatedModule[] = [];
+  private readonly createdRuns: CreatedRun[] = [];
   private readonly environments = new Map<string, string>();
 
   constructor() {
     super();
   }
 
-  async seedTest(args: { api: ApiFixture, arena: TestLifecycleArena, chainLength?: number }): Promise<SeededTest> {
-    const { api, arena, chainLength = 1 } = args;
+  async seedTest(args: { api: ApiFixture, arena: TestLifecycleArena, chainLength?: number, atcIds?: string[] }): Promise<SeededTest> {
+    const { api, arena, chainLength = 1, atcIds } = args;
     const [, created] = await api.tests.createTest({
       title: DataFactory.createTestTitle(),
-      atcIds: Array.from({ length: chainLength }).map(() => arena.atcId),
+      atcIds: atcIds ?? Array.from({ length: chainLength }).map(() => arena.atcId),
       workspaceId: arena.workspaceId,
     });
     this.adopt({ api, testId: created.test.id });
@@ -53,10 +59,11 @@ export class TestSeedSteps extends TestContext {
     arena: TestLifecycleArena
     state: 'live' | 'archived'
     chainLength?: number
+    atcIds?: string[]
     tags?: string[]
   }): Promise<SeededTest> {
-    const { api, arena, state, chainLength, tags } = args;
-    const seed = await this.seedTest({ api, arena, chainLength });
+    const { api, arena, state, chainLength, atcIds, tags } = args;
+    const seed = await this.seedTest({ api, arena, chainLength, atcIds });
     if (!tags && state === 'live') {
       return seed;
     }
@@ -87,6 +94,7 @@ export class TestSeedSteps extends TestContext {
   private async finishPassedRun(args: { api: ApiFixture, testId: string, environmentId: string }): Promise<void> {
     const { api, testId, environmentId } = args;
     const [, started] = await api.runs.startRun({ testId, environmentId });
+    this.createdRuns.push({ api, id: started.run.id });
     for (const atc of started.run.atcs) {
       for (const runStep of atc.steps) {
         await api.runs.markStep({ runId: started.run.id, stepId: runStep.id, status: 'passed' });
@@ -99,12 +107,13 @@ export class TestSeedSteps extends TestContext {
     api: ApiFixture
     arena: TestLifecycleArena
     chainLength: number
+    atcIds?: string[]
     tags: string[]
     finishedRuns: number
     plans: number
   }): Promise<SeededTest> {
-    const { api, arena, chainLength, tags, finishedRuns, plans } = args;
-    const seed = await this.seedInState({ api, arena, state: 'live', chainLength, tags });
+    const { api, arena, chainLength, atcIds, tags, finishedRuns, plans } = args;
+    const seed = await this.seedInState({ api, arena, state: 'live', chainLength, atcIds, tags });
     const environmentId = await this.ensureEnvironment({ api, projectId: arena.project.id });
     for (let run = 0; run < finishedRuns; run++) {
       await this.finishPassedRun({ api, testId: seed.id, environmentId });
@@ -118,19 +127,74 @@ export class TestSeedSteps extends TestContext {
     return read.test;
   }
 
-  async seedIsolatedModule(args: { api: ApiFixture, arena: TestLifecycleArena }): Promise<IsolatedArena> {
+  private async finishRecordedRun(args: {
+    api: ApiFixture
+    testId: string
+    environmentId: string
+    failedStep?: { atcPosition: number, stepPosition: number }
+  }): Promise<SeededRun> {
+    const { api, testId, environmentId, failedStep } = args;
+    const [, started] = await api.runs.startRun({ testId, environmentId });
+    const { run } = started;
+    this.createdRuns.push({ api, id: run.id });
+    const atcs: ExpectedRunAtc[] = [];
+    for (const atc of run.atcs) {
+      const steps: ExpectedRunStep[] = [];
+      for (const runStep of atc.steps) {
+        const isFailed = failedStep?.atcPosition === atc.position && failedStep.stepPosition === runStep.position;
+        const status: ExpectedRunStep['status'] = isFailed ? 'failed' : 'passed';
+        await api.runs.markStep({ runId: run.id, stepId: runStep.id, status });
+        steps.push({ position: runStep.position, content: runStep.content, status });
+      }
+      atcs.push({
+        position: atc.position,
+        title: atc.atc_title,
+        status: steps.some(recorded => recorded.status === 'failed') ? 'failed' : 'passed',
+        steps,
+      });
+    }
+    const verdict: SeededRun['verdict'] = failedStep ? 'failed' : 'passed';
+    await api.runs.finishRun({ runId: run.id, verdict });
+    return { id: run.id, verdict, title: run.test_title, atcs };
+  }
+
+  async seedRunHistory(args: { api: ApiFixture, arena: TestLifecycleArena }): Promise<RunHistorySeed> {
     const { api, arena } = args;
+    const test = await this.seedInState({ api, arena, state: 'live', chainLength: 2 });
+    const environmentId = await this.ensureEnvironment({ api, projectId: arena.project.id });
+    const passed = await this.finishRecordedRun({ api, testId: test.id, environmentId });
+    const failed = await this.finishRecordedRun({ api, testId: test.id, environmentId, failedStep: { atcPosition: 2, stepPosition: 1 } });
+    return { test, runs: [passed, failed] };
+  }
+
+  async startRunningRun(args: { api: ApiFixture, testId: string, environmentId: string }): Promise<string> {
+    const [, started] = await args.api.runs.startRun({ testId: args.testId, environmentId: args.environmentId });
+    this.createdRuns.push({ api: args.api, id: started.run.id });
+    return started.run.id;
+  }
+
+  async seedIsolatedModule(args: { api: ApiFixture, arena: TestLifecycleArena, atcCount?: number }): Promise<IsolatedArena> {
+    const { api, arena, atcCount = 1 } = args;
     const [, module] = await api.structure.createModule({ projectId: arena.project.id, name: DataFactory.createIsolatedName() });
     this.createdModules.push({ api, id: module.module.id });
     const [, story] = await api.structure.createUserStory({ moduleId: module.module.id, title: DataFactory.createIsolatedName() });
     const [, criterion] = await api.structure.createAcceptanceCriterion({ userStoryId: story.user_story.id, title: DataFactory.createIsolatedName() });
-    const [, atc] = await api.atcs.createAtc(DataFactory.createAtcPayload({
-      title: DataFactory.createIsolatedName(),
+    const atcIds: string[] = [];
+    for (let created = 0; created < atcCount; created++) {
+      const [, atc] = await api.atcs.createAtc(DataFactory.createAtcPayload({
+        title: DataFactory.createIsolatedName(),
+        moduleId: module.module.id,
+        userStoryId: story.user_story.id,
+        acceptanceCriterionIds: [criterion.acceptance_criterion.id],
+      }));
+      atcIds.push(atc.atc.id);
+    }
+    return {
+      arena: { ...arena, atcId: atcIds[0] },
       moduleId: module.module.id,
       userStoryId: story.user_story.id,
-      acceptanceCriterionIds: [criterion.acceptance_criterion.id],
-    }));
-    return { arena: { ...arena, atcId: atc.atc.id }, moduleId: module.module.id };
+      atcIds,
+    };
   }
 
   async seedPlanFigures(args: { api: ApiFixture, arena: TestLifecycleArena }): Promise<PlanFigureSeed> {
@@ -173,9 +237,19 @@ export class TestSeedSteps extends TestContext {
   async teardown(): Promise<void> {
     const errors: unknown[] = [];
     const failedIds: string[] = [];
+    const failedRunIds: string[] = [];
     const failedPlanIds: string[] = [];
     const failedMilestoneIds: string[] = [];
     const failedModuleIds: string[] = [];
+    for (const run of this.createdRuns) {
+      try {
+        await run.api.runs.abortRun({ runId: run.id, reason: RUN_ABORT_TEARDOWN.reason });
+      }
+      catch (error) {
+        failedRunIds.push(run.id);
+        errors.push(error);
+      }
+    }
     for (const plan of this.createdPlans) {
       try {
         await plan.api.plans.closePlan({ planId: plan.id, verdict: PLAN_TEARDOWN.verdict, summary: PLAN_TEARDOWN.summary });
@@ -213,7 +287,7 @@ export class TestSeedSteps extends TestContext {
       }
     }
     if (errors.length > 0) {
-      throw new AggregateError(errors, `teardown failed: could not archive Test ids [${failedIds.join(', ')}], close plan ids [${failedPlanIds.join(', ')}], archive milestone ids [${failedMilestoneIds.join(', ')}] or archive module ids [${failedModuleIds.join(', ')}]`);
+      throw new AggregateError(errors, `teardown failed: could not abort Run ids [${failedRunIds.join(', ')}], close plan ids [${failedPlanIds.join(', ')}], archive milestone ids [${failedMilestoneIds.join(', ')}], archive Test ids [${failedIds.join(', ')}] or archive module ids [${failedModuleIds.join(', ')}]`);
     }
   }
 }

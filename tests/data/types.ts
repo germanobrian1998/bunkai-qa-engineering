@@ -9,7 +9,7 @@
  */
 
 import type { RunComparison, RunReportItem, RunReportPage, WorkspaceRun } from '@schemas/runs.types';
-import type { GetTestResponse } from '@schemas/tests.types';
+import type { FinishRunBody, GetTestResponse, MarkStepBody } from '@schemas/tests.types';
 
 // ============================================
 // Generic Types
@@ -125,6 +125,35 @@ export interface PlanFiguresBaseline {
 export interface IsolatedArena {
   arena: TestLifecycleArena
   moduleId: string
+  userStoryId: string
+  atcIds: string[]
+}
+
+type ExpectedStepStatus = Extract<MarkStepBody['status'], 'passed' | 'failed'>;
+
+export interface ExpectedRunStep {
+  position: number
+  content: string
+  status: ExpectedStepStatus
+}
+
+export interface ExpectedRunAtc {
+  position: number
+  title: string
+  status: ExpectedStepStatus
+  steps: ExpectedRunStep[]
+}
+
+export interface SeededRun {
+  id: string
+  verdict: FinishRunBody['verdict']
+  title: string
+  atcs: ExpectedRunAtc[]
+}
+
+export interface RunHistorySeed {
+  test: SeededTest
+  runs: SeededRun[]
 }
 
 export interface PlanFigureSeed {

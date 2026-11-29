@@ -9,6 +9,7 @@ import type {
   CreateUserStoryBody,
   CreateUserStoryResponse,
   ListEnvironmentsResponse,
+  StoryTraceabilityPayload,
 } from '@schemas/tests.types';
 import type { TestContextOptions } from '@TestContext';
 
@@ -60,6 +61,16 @@ export class StructureApi extends ApiBase {
       { title: args.title },
     );
     expect(response.status()).toBe(201);
+    return [response, body];
+  }
+
+  @step
+  async readStoryTraceability(args: { projectId: string, storyId: string }): Promise<[APIResponse, StoryTraceabilityPayload]> {
+    const [response, body] = await this.apiGET<StoryTraceabilityPayload>(
+      `/v1/projects/${args.projectId}/traceability`,
+      { params: { story: args.storyId } },
+    );
+    expect(response.status()).toBe(200);
     return [response, body];
   }
 

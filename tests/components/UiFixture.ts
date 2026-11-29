@@ -17,12 +17,15 @@
 import type { TestContextOptions } from '@TestContext';
 
 import { AccountPage } from '@ui/AccountPage';
+import { AtcDetailPage } from '@ui/AtcDetailPage';
 import { LoginPage } from '@ui/LoginPage';
 import { MembersPage } from '@ui/MembersPage';
 import { PlanFiguresPage } from '@ui/PlanFiguresPage';
+import { RunDetailPage } from '@ui/RunDetailPage';
 import { RunsReportPage } from '@ui/RunsReportPage';
 import { TestDetailPage } from '@ui/TestDetailPage';
 import { TestsListPage } from '@ui/TestsListPage';
+import { TraceabilityPage } from '@ui/TraceabilityPage';
 import { UiBase } from '@ui/UiBase';
 
 // ============================================
@@ -47,6 +50,12 @@ export class UiFixture extends UiBase {
 
   readonly planFigures: PlanFiguresPage;
 
+  readonly runDetail: RunDetailPage;
+
+  readonly traceability: TraceabilityPage;
+
+  readonly atcDetail: AtcDetailPage;
+
   constructor(options: TestContextOptions) {
     super(options);
 
@@ -58,5 +67,8 @@ export class UiFixture extends UiBase {
     this.testDetail = new TestDetailPage(options);
     this.testsList = new TestsListPage(options);
     this.planFigures = new PlanFiguresPage(options);
+    this.runDetail = new RunDetailPage(options);
+    this.traceability = new TraceabilityPage(options);
+    this.atcDetail = new AtcDetailPage(options);
   }
 }

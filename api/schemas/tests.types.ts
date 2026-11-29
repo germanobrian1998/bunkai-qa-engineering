@@ -56,6 +56,9 @@ export type MarkStepBody = components['schemas']['RunStepMarkBody'];
 export type MarkStepResponse = paths['/api/v1/runs/{id}/steps/{stepId}/mark']['post']['responses']['200']['content']['application/json'];
 export type FinishRunBody = components['schemas']['RunFinishBody'];
 export type FinishRunResponse = paths['/api/v1/runs/{id}/finish']['post']['responses']['200']['content']['application/json'];
+export type RunAbortBody = components['schemas']['RunAbortBody'];
+
+export type StoryTraceabilityPayload = components['schemas']['StoryTraceabilityPayload'];
 
 export type CreatePlanBody = components['schemas']['TestPlanCreateBody'];
 export type CreatePlanResponse = components['schemas']['TestPlanCreateResponse'];

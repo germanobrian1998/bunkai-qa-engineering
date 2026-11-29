@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-11-28T19:24:30.084Z",
+  "generatedAt": "2026-11-29T15:37:32.628Z",
   "components": {
     "api": [
       {
@@ -100,32 +100,32 @@
           {
             "id": "BK-1974",
             "method": "readReportIsolatedToProject",
-            "line": 163
+            "line": 176
           },
           {
             "id": "BK-1975",
             "method": "readReportWithConsistentTotals",
-            "line": 190
+            "line": 203
           },
           {
             "id": "BK-1982",
             "method": "readReportWithScopedToken",
-            "line": 212
+            "line": 225
           },
           {
             "id": "BK-1983",
             "method": "probeReportParameters",
-            "line": 238
+            "line": 251
           },
           {
             "id": "BK-2158",
             "method": "refuseRunFromArchivedTest",
-            "line": 273
+            "line": 286
           },
           {
             "id": "BK-2178",
             "method": "holdRunReadsAfterArchive",
-            "line": 286
+            "line": 299
           }
         ]
       },
@@ -245,6 +245,18 @@
         ]
       },
       {
+        "name": "AtcDetailPage",
+        "file": "AtcDetailPage.ts",
+        "relativePath": "tests/components/ui/AtcDetailPage.ts",
+        "atcs": [
+          {
+            "id": "BK-2185",
+            "method": "expectUsageOfLiveTestsOnly",
+            "line": 22
+          }
+        ]
+      },
+      {
         "name": "LoginPage",
         "file": "LoginPage.ts",
         "relativePath": "tests/components/ui/LoginPage.ts",
@@ -286,6 +298,18 @@
         ]
       },
       {
+        "name": "RunDetailPage",
+        "file": "RunDetailPage.ts",
+        "relativePath": "tests/components/ui/RunDetailPage.ts",
+        "atcs": [
+          {
+            "id": "BK-2147",
+            "method": "readPastRunInFull",
+            "line": 26
+          }
+        ]
+      },
+      {
         "name": "RunsReportPage",
         "file": "RunsReportPage.ts",
         "relativePath": "tests/components/ui/RunsReportPage.ts",
@@ -315,17 +339,22 @@
           {
             "id": "BK-2140",
             "method": "renameFromHeader",
-            "line": 134
+            "line": 154
           },
           {
             "id": "BK-2144",
             "method": "archiveFromTestPage",
-            "line": 150
+            "line": 170
           },
           {
             "id": "BK-2152",
             "method": "restoreFromBanner",
-            "line": 176
+            "line": 213
+          },
+          {
+            "id": "BK-2187",
+            "method": "readRunCountInArchiveDialog",
+            "line": 196
           }
         ]
       },
@@ -334,6 +363,18 @@
         "file": "TestsListPage.ts",
         "relativePath": "tests/components/ui/TestsListPage.ts",
         "atcs": []
+      },
+      {
+        "name": "TraceabilityPage",
+        "file": "TraceabilityPage.ts",
+        "relativePath": "tests/components/ui/TraceabilityPage.ts",
+        "atcs": [
+          {
+            "id": "BK-2150",
+            "method": "expectArchivedTestAsEvidence",
+            "line": 22
+          }
+        ]
       }
     ]
   },
@@ -416,17 +457,19 @@
         "seedInState",
         "seedIsolatedModule",
         "seedPlanFigures",
+        "seedRunHistory",
         "seedTest",
         "seedWithHistory",
+        "startRunningRun",
         "teardown"
       ]
     }
   ],
   "summary": {
-    "totalComponents": 19,
-    "totalATCs": 41,
+    "totalComponents": 22,
+    "totalATCs": 45,
     "apiComponents": 12,
-    "uiComponents": 7,
+    "uiComponents": 10,
     "stepsModules": 6
   }
 }

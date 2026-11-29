@@ -33,6 +33,13 @@ export class AtcsApi extends ApiBase {
   }
 
   @step
+  async archiveAtc(atcId: string): Promise<APIResponse> {
+    const [response] = await this.apiDELETE(`/v1/atcs/${atcId}`);
+    expect(response.status()).toBe(204);
+    return response;
+  }
+
+  @step
   async readAtcUsage(atcId: string): Promise<[APIResponse, AtcUsageReport]> {
     const [response, body] = await this.apiGET<AtcUsageReport>(`/v1/atcs/${atcId}/usage`);
     expect(response.status()).toBe(200);
