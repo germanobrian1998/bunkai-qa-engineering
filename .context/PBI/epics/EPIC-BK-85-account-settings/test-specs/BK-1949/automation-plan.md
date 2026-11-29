@@ -247,7 +247,7 @@ Teardown: restore (the ATC ends in the removed state; restore puts the original 
 ## 7. Success Criteria
 
 - [ ] All ACs of the ten TCs covered (floor), plus the beyond-AC rows in spec.md (blank classes, combining marks, PAT plus cookie, mass assignment)
-- [ ] BVA rows at 0/1, 79/80/81 and raw 1001 automated; raw 1000 accept edge pending OQ1
+- [x] BVA rows at 0/1, 79/80/81, raw 1000 (BK-2106, 2026-11-29, OQ1 closed) and raw 1001 automated
 - [ ] KATA compliance: one `@atc` per key, no ATC calling an ATC, no positional CSS, no whole-body key-set asserts
 - [ ] Fixture correct (no `{ api }` for cookie writes), aliases used, no hardcoded waits
 - [ ] Original names restored, PAT revoked
