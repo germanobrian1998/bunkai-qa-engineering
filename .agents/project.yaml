@@ -351,7 +351,7 @@ evidence:
       tool: playwright-cli
       envs: [local]
       min_depth: light
-      paths: ['cli/sprint-board/app/**']
+      paths: ['cli/sprint-board/app/**', 'cli/evidence-page/**']
     - id: gate-tests
       kind: test-run
       tool: bun
@@ -382,7 +382,7 @@ evidence:
       tool: playwright
       envs: [local, staging]
       min_depth: standard
-      paths: ['tests/**', 'playwright.config.ts']
+      paths: ['tests/**', 'api/**', 'playwright.config.ts']
   depth:
     default: none
     rules:
