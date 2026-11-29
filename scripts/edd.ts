@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 
 import { AGENTIC_SCHEMA, collectChecks, evidenceMessage } from './lib/edd/attest.ts';
 import { ContractError, DEPTHS, loadContract, readProjectDoc, refReader, sha256, treeReader } from './lib/edd/contract.ts';
-import { gatePathsTouched, requiredAgentic } from './lib/edd/depth.ts';
+import { gatePathsTouched, globMatch } from './lib/edd/depth.ts';
 import { changedFiles, cleanEnv, commitTime, EMPTY_TREE, git, isCommit, isZeroOid, mergeBase, primaryRoot, remoteSlug, repoRoot, resolveCommit, treeOf } from './lib/edd/git.ts';
 import { DiffTooLarge, patchId } from './lib/edd/patch-id.ts';
 import { artifactsRoot, pruneArtifacts, readRecord, RECORD_SCHEMA, RENDER_MARKER, renderMarkdown, scrubLine, writeRecord } from './lib/edd/record.ts';
@@ -24,6 +24,10 @@ const USAGE = `Usage: bun run edd <command>
            (or EDD_TESTER) is the tester's own label, the verdict_by of every
            check whose verdict.json names none; it must differ from the
            Session trailer of the code commits at depth standard and deeper.
+  plan [--base <ref>]
+           Before the first commit of a change: print its depth, the agentic checks it
+           needs with the command each one runs, and the next command. Counts
+           uncommitted and untracked files too.
   gate     Pre-push evidence gate (reads git's pre-push refs on stdin; with none,
            checks HEAD against the production branch). Writes the record.
   verify [--base <ref>] [<head>]
@@ -115,28 +119,28 @@ function tryLoad(read: Reader, source: string): LoadedContract | string {
   }
 }
 
-function runStatic(checks: StaticCheck[]): StaticResult[] {
-  const out: StaticResult[] = [];
-  let failed: string | null = null;
-  for (const c of checks) {
-    if (failed !== null) {
-      out.push({ id: c.id, cmd: c.cmd, exit: null, ms: 0, output_sha256: null, ran_at: null, skipped: `${failed} failed first` });
-      continue;
-    }
-    say(`edd: running ${c.id}: ${c.cmd}`);
+function checkEnv(): Record<string, string | undefined> {
+  const env = cleanEnv();
+  delete env.EDD_PASSED;
+  return env;
+}
+
+async function runStatic(checks: StaticCheck[]): Promise<StaticResult[]> {
+  for (const c of checks) { say(`edd: running ${c.id}: ${c.cmd}`); }
+  return Promise.all(checks.map(async (c): Promise<StaticResult> => {
     const ranAt = new Date().toISOString();
     const t0 = performance.now();
-    const p = Bun.spawnSync(['sh', '-c', c.cmd], { cwd: CWD, stdout: 'pipe', stderr: 'pipe', env: cleanEnv() });
+    const p = Bun.spawn(['sh', '-c', c.cmd], { cwd: CWD, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: checkEnv() });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     const ms = Math.round(performance.now() - t0);
-    const output = `${p.stdout.toString()}${p.stderr.toString()}`;
-    const exit = p.exitCode ?? 1;
-    out.push({ id: c.id, cmd: c.cmd, exit, ms, output_sha256: sha256(output), ran_at: ranAt });
+    const output = `${out}${err}`;
+    const exit = code ?? 1;
     if (exit !== 0) {
-      failed = c.id;
+      say(`edd: ${c.id} exited ${exit}, its last lines:`);
       console.log(output.split('\n').slice(-40).join('\n'));
     }
-  }
-  return out;
+    return { id: c.id, cmd: c.cmd, exit, ms, output_sha256: sha256(output), ran_at: ranAt };
+  }));
 }
 
 function touches(files: string[], loaded: LoadedContract, base: string, head: string): EvidenceRecord['touches_gate'] {
@@ -225,6 +229,8 @@ async function gate(): Promise<number> {
   }
   else { refs = parseRefs(await Bun.stdin.text()); }
   let failed = false;
+  const ran = new Map<string, StaticResult[]>();
+  const passed: string[] = [];
   for (const r of refs) {
     if (!r.remoteRef.startsWith('refs/heads/')) { continue; }
     if (isZeroOid(r.localSha)) {
@@ -258,9 +264,20 @@ async function gate(): Promise<number> {
     if (head !== r.localSha) { problems.push(`HEAD is ${head?.slice(0, 12) ?? 'unborn'}, the push sends ${r.localSha.slice(0, 12)}: check out the commit you push so the checks run on it`); }
     const dirty = git(CWD, ['status', '--porcelain', '--untracked-files=no']).out.trim();
     if (dirty) { problems.push('tracked files have uncommitted changes: the checks would not run on the pushed commit'); }
-    const statics = problems.length === 0
-      ? runStatic(loaded.contract.static.filter(s => s.where.includes('pre-push')))
-      : loaded.contract.static.filter(s => s.where.includes('pre-push')).map(s => ({ id: s.id, cmd: s.cmd, exit: null, ms: 0, output_sha256: null, ran_at: null, skipped: 'the pushed commit is not the checked-out tree' }));
+    const prePush = loaded.contract.static.filter(s => s.where.includes('pre-push'));
+    const key = `${r.localSha} ${loaded.digest}`;
+    let statics: StaticResult[];
+    if (problems.length > 0) {
+      statics = prePush.map(s => ({ id: s.id, cmd: s.cmd, exit: null, ms: 0, output_sha256: null, ran_at: null, skipped: 'the pushed commit is not the checked-out tree' }));
+    }
+    else {
+      const prior = ran.get(key);
+      statics = prior ?? await runStatic(prePush);
+      if (!prior) {
+        ran.set(key, statics);
+        passed.push(...statics.filter(s => s.exit === 0).map(s => `${r.localSha} ${s.cmd}\n`));
+      }
+    }
     const files = changedFiles(CWD, base, r.localSha);
     const agentic = isProtected
       ? verifyAgentic({ cwd: CWD, base, head: r.localSha, loaded, allowedSigners: base === EMPTY_TREE ? null : signersAt(CWD, base), untouchedCopy: base !== EMPTY_TREE && untouchedCopy(CWD, base, originSlug()) })
@@ -281,6 +298,7 @@ async function gate(): Promise<number> {
     if (rec.result === 'fail' && !loaded.declared) { say('  .agents/project.yaml declares no evidence: block, so the gate ran the shipped default (format:check, lint:check, types:check, test:unit or unit where package.json has them). Declare evidence.static (and depth, agentic) to choose the checks.'); }
     if (rec.result === 'fail') { failed = true; }
   }
+  if (process.env.EDD_PASSED) { writeFileSync(process.env.EDD_PASSED, passed.join('')); }
   return failed ? 1 : 0;
 }
 
@@ -300,8 +318,7 @@ async function attest(): Promise<number> {
   const loaded = load(refReader(CWD, contractSha), contractSha === base ? baseRef : contractRef);
   for (const w of loaded.warnings) { say(`edd: warning: ${w}`); }
   const files = changedFiles(CWD, base, subject);
-  const { depth } = changeDepthWithKeys(CWD, base, files, subject, loaded, raise as Depth | null);
-  const required = requiredAgentic(loaded.contract.agentic, depth, files);
+  const { depth, required } = changeDepthWithKeys(CWD, base, files, subject, loaded, raise as Depth | null);
   if (required.length === 0) {
     say(`edd attest: depth ${depth} requires no agentic evidence; nothing to attest.`);
     return 0;
@@ -325,6 +342,65 @@ async function attest(): Promise<number> {
   }
   finally { rmSync(dir, { recursive: true, force: true }); }
   say(`edd attest: evidence commit ${resolveCommit(CWD, 'HEAD')?.slice(0, 12)} attests ${subject.slice(0, 12)} at depth ${depth}.`);
+  return 0;
+}
+
+function shellQuote(s: string): string {
+  return `'${s.replaceAll('\'', '\'\\\'\'')}'`;
+}
+
+const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
+
+function plan(): number {
+  const wt = load(treeReader(CWD), 'working tree');
+  const baseRef = flag('--base') ?? `origin/${wt.facts.production}`;
+  const base = resolveCommit(CWD, baseRef);
+  if (!base) { return die(`base ${baseRef} is not a commit: fetch it or pass --base`); }
+  const head = resolveCommit(CWD, 'HEAD');
+  if (!head) { return die('no HEAD'); }
+  const loaded = load(refReader(CWD, base), baseRef);
+  const lines = (args: string[]): string[] => git(CWD, args).out.split('\n').map(s => s.trim()).filter(Boolean);
+  const pending = [...new Set([...lines(['diff', '--name-only', '--no-renames', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard'])])];
+  const files = [...new Set([...changedFiles(CWD, base, head), ...pending])];
+  const { depth, reasons, required } = changeDepthWithKeys(CWD, base, files, head, loaded);
+  const statics = loaded.contract.static.filter(s => s.where.includes('pre-push')).map(s => s.id);
+  say(`edd plan: depth ${depth} for ${files.length} changed file(s) against ${baseRef}${pending.length > 0 ? `, ${pending.length} not committed yet` : ''}`);
+  for (const r of reasons) { say(`  why: ${r}`); }
+  const subject = pending.length === 0 && head !== base && !isEvidenceCommit(CWD, head) ? head : '<code-commit-sha>';
+  for (const c of required) {
+    const changed = files.filter(f => TEST_FILE.test(f) && (!c.paths || c.paths.some(p => globMatch(p, f))));
+    for (const env of c.envs) {
+      const out = join(artifactsRoot(PRIMARY, subject), c.id, env);
+      const cmd = c.cmd
+        ? c.cmd.replaceAll('{out}', out).replaceAll('{env}', env).replaceAll('{changed}', changed.length > 0 ? changed.map(shellQuote).join(' ') : '<the specs that exercise the change>')
+        : 'no command declared in the contract: name the one you run in verdict.json';
+      say(`  check ${c.id} (${c.kind}${c.tool ? `, ${c.tool}` : ''}, ${env}): ${cmd}`);
+      say(`    report and verdict.json in: ${out}`);
+    }
+  }
+  const first = pending.length > 0 ? 'commit, then ' : '';
+  const policy = wt.facts.policy === 'evidence' || loaded.facts.policy === 'evidence' ? 'evidence' : loaded.facts.policy;
+  if (policy !== 'evidence') {
+    const into = loaded.facts.production;
+    const pr = required.length === 0
+      ? 'no tester and no attest'
+      : `a pull request into ${into} still needs ${depth === 'light' ? 'each check above run' : 'a tester other than this session to run each check above'} and bun run edd attest${depth === 'light' ? '' : ' --tester <label>'}, verified by the edd/evidence check`;
+    const direct = policy === 'forbidden'
+      ? `push a branch and open a pull request into ${into}, never a direct push`
+      : `git push${policy === 'confirm' ? ' once the person confirms it' : ''}`;
+    say(`  next: ${first}${direct}. Policy ${policy}: no evidence gate runs on a direct push, so it needs no tester and no attest; ${pr}.`);
+  }
+  else if (required.length === 0) {
+    say(`  next: ${first}git push. The pre-push gate runs ${statics.join(', ') || 'no static check'}; no tester and no attest at depth ${depth}.`);
+  }
+  else {
+    const who = depth === 'light' ? 'run each check above' : 'a tester other than this session (a subagent under its own label) runs each check above';
+    say(`  next: ${pending.length > 0 ? 'commit; ' : ''}${who} and leaves its report and verdict.json in the check's folder; then bun run edd attest${depth === 'light' ? '' : ' --tester <label>'}; then git push. The pre-push gate runs ${statics.join(', ') || 'no static check'}.`);
+  }
+  if (pending.some(f => f === '.agents/project.yaml' || /(?:^|\/)package\.(?:json|yaml)$/.test(f))) {
+    say('  note: a gate key or a package.json script counts only once committed: run edd plan again after the commit.');
+  }
+  for (const w of loaded.warnings) { say(`  warning: ${w}`); }
   return 0;
 }
 
@@ -405,7 +481,7 @@ function verifyCi(): number {
   const eventName = process.env.GITHUB_EVENT_NAME ?? '';
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!eventPath) { return die('verify --ci needs GITHUB_EVENT_PATH (run it inside GitHub Actions)'); }
-  const ev = JSON.parse(readFileSync(eventPath, 'utf8')) as { pull_request?: PullRequestEvent, before?: string, after?: string, ref?: string, created?: boolean, forced?: boolean, repository?: { full_name?: string, default_branch?: string } };
+  const ev = JSON.parse(readFileSync(eventPath, 'utf8')) as { pull_request?: PullRequestEvent, before?: string, after?: string, ref?: string, created?: boolean, forced?: boolean, repository?: { id?: number, full_name?: string, default_branch?: string } };
   const repo = ev.repository?.full_name ?? null;
   const problems: string[] = [];
   let base: string;
@@ -461,7 +537,7 @@ function verifyCi(): number {
     say(`edd verify: direct_push_to_protected is ${loaded.facts.policy} at the base, not evidence; a direct push carries no evidence to verify.`);
     return 0;
   }
-  const agentic = verifyAgentic({ cwd: CWD, base, head, loaded, allowedSigners: !pr && base === EMPTY_TREE ? null : signersAt(CWD, source), untouchedCopy: repo !== null && untouchedCopy(CWD, source, repo) });
+  const agentic = verifyAgentic({ cwd: CWD, base, head, loaded, allowedSigners: !pr && base === EMPTY_TREE ? null : signersAt(CWD, source), untouchedCopy: repo !== null && untouchedCopy(CWD, source, repo, typeof ev.repository?.id === 'number' ? ev.repository.id : null) });
   const ready = pr && repo ? readyState(pr, repo, loaded) : null;
   const rec = record({ sha: head, base, branch, repo, remoteRef: pr ? `refs/heads/${pr.base.ref}` : (ev.ref ?? null), flow, where: 'ci', loaded, read, agentic, statics: [], ready, touches: touches(changedFiles(CWD, base, head), loaded, base, head), problems });
   const path = writeRecord(PRIMARY, rec);
@@ -532,6 +608,7 @@ async function main(): Promise<number> {
   switch (cmd) {
     case 'attest': return attest();
     case 'gate': return gate();
+    case 'plan': return plan();
     case 'verify': return has('--ci') ? verifyCi() : verifyLocal();
     case 'render': return render();
     case 'prune': return prune();
@@ -541,7 +618,8 @@ async function main(): Promise<number> {
       const seed = seedAllowedSigners(CWD, { replace: has('--replace') || copy, copy });
       say(seed.message);
       if (copy && seed.status === 'written') {
-        const sha = commitSigners(CWD);
+        const id = identity();
+        const sha = commitSigners(CWD, id.session === 'unknown' ? null : id);
         say(sha ? `edd signers: committed .agents/edd/allowed_signers on its own as ${sha.slice(0, 12)}.` : 'edd signers: the commit failed; commit .agents/edd/allowed_signers on its own before anything else.');
       }
       return seedWarns(seed) ? 1 : 0;
