@@ -28,6 +28,7 @@ test.describe('BK-1949: Display name accepted values', () => {
     { label: '80 emoji', value: '\u{1F600}'.repeat(80), expectedStored: '\u{1F600}'.repeat(80) },
     { label: '80 combining marks', value: `e${'\u0301'.repeat(79)}`, expectedStored: `e${'\u0301'.repeat(79)}` },
     { label: '80 code points with outer spaces', value: `   ${'A'.repeat(80)}   `, expectedStored: 'A'.repeat(80) },
+    { label: '1000 raw characters', value: `${' '.repeat(995)}Elena`, expectedStored: 'Elena' },
   ];
 
   for (const { label, value, expectedStored } of rows) {

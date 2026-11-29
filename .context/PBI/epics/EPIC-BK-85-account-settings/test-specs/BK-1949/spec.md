@@ -32,7 +32,7 @@ Automates the ten signed Candidate TCs that guard the display name a person choo
 
 ## Open follow-ups
 
-- BVA accept edge at exactly 1000 raw characters has no signed TC; routed to /test-documentation.
+- BVA accept edge at exactly 1000 raw characters: closed 2026-11-29 (OQ1), the owner added it as a row of BK-2106 (995 spaces + 5-letter name, stored trimmed).
 
 ## Out of scope (listed, not planned)
 
@@ -55,7 +55,7 @@ Automates the ten signed Candidate TCs that guard the display name a person choo
 | BK-2119 | Error guessing (mass assignment) + EP on extra-field class | 2 rows: `user_id` of A; `user_id` of A + `email` |
 | BK-2122 | State Transition (none, named, removed) | Single lifecycle: PUT, read, DELETE, read |
 
-BVA coverage check against the Story's limits: length 0 (BK-2105), 1, 79, 80 (BK-2106), 81 (BK-2107), raw 1001 (BK-2107). The raw-cap accept edge (exactly 1000 raw characters) is in no signed TC: open question OQ1, not planned unless a row is added to BK-2106 by its owner.
+BVA coverage check against the Story's limits: length 0 (BK-2105), 1, 79, 80 (BK-2106), 81 (BK-2107), raw 1001 (BK-2107). The raw-cap accept edge (exactly 1000 raw characters) is a row of BK-2106, added by its owner on 2026-11-29 (OQ1 closed).
 
 ## Test data classification (Discover / Modify / Generate)
 
@@ -92,7 +92,7 @@ The tests mutate profile state of shared accounts. Rules:
 | P4 no AC collapsed | YES | AC 2.1 to 2.6 and E3, E4 split across BK-2105, BK-2106, BK-2107; AC 4.1 to 4.3 across BK-2117, BK-2118, BK-2119. The other Story TCs stay Deferred or Manual by signed decision, not by this plan |
 | P5 anomaly cases | YES | Unicode (NBSP, U+3000, zero-width, BOM, combining), emoji units, 1001 raw, unknown body fields |
 | EP | YES | Blank classes, accept units, credential classes, extra-field classes, name kinds (plain, markup, email, URL) |
-| BVA | YES with one gap | 0, 1, 79, 80, 81 and raw 1001 planned. Raw 1000 accept edge unsigned: OQ1 |
+| BVA | YES | 0, 1, 79, 80, 81, raw 1000 (BK-2106, added 2026-11-29, OQ1 closed) and raw 1001 |
 | BVA-D | N/A | Nothing is rounded; trimming is the only transform and BK-2106 asserts it before the count |
 | ST | YES | BK-2122 none, named, removed; BK-2105 prior name saved vs none. Invalid transitions (Remove with no name, same value again) belong to Deferred BK-2127, BK-2128 |
 | DT | YES | BK-2118 credential x verb; BK-2101 fallback rule 1. Rules 2 to 4 of the fallback chain are Deferred BK-2114, BK-2113, BK-2115 |
