@@ -30,6 +30,7 @@ async expectUsageOfLiveTestsOnly(args: {
     await expect(this.page.getByTestId('atc-editor-code')).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
     await expect(this.page.getByTestId('atc-archived-banner')).toHaveCount(0);
   }
+  const count = liveTitles.length;
   const usage = this.page.getByTestId('atc-usage');
   await expect(usage).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
   for (const title of liveTitles) {
