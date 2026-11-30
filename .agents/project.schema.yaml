@@ -233,6 +233,25 @@ git_strategy:
     # to ACCEPTED (exit 0) and warns when an entry no longer matches anything (stale entry).
     # `apply` preserves the host's side for accepted fields instead of deriving its own rule.
     accepted_divergences: []
+  # OPTIONAL, absent by default. Absent means every protected branch uses policy: above, the
+  # behaviour of a project that never declared these keys. Both are gate keys, and
+  # `bun run edd check` refuses a malformed one with the key named. Declared, nothing enforces
+  # them yet: they are read only to be validated and resolved.
+  #
+  # delivery:
+  #   preset: null # a free label for the preset that filled the map (for example continuous); never read to decide anything
+  #   migrations: null # evidence | review | confirm
+  #   incidents: null # agentic | restore-only | team
+  #   notify_on: [] # release | incident
+  #
+  # branch_policy: # one entry per protected branch; a branch it does not list takes policy: above
+  #   <branch>: # must be in protected (or derived from the strategy)
+  #     direct_push_to_protected: null # forbidden | confirm | allowed | evidence; null or absent = policy.direct_push_to_protected
+  #     merge_mode: null # auto | human-approves | manual; null or absent = policy.merge_mode
+  #     require_pr_reviews: null # 0 or more; null or absent = policy.require_pr_reviews
+  #     feeds: null # the protected branch this one promotes into; the feeds links form one chain, with no cycle, ending at branches.production, which feeds nothing
+  #     promote: null # continuous | on-demand | none, only on a branch with feeds; absent = on-demand with feeds, none without
+  #     promote_method: null # merge-commit | ff-only; absent = decisions.promote_method when it is one of those, else merge-commit
   branch_prefixes:
     precedence: [feat, fix, refactor, test, docs, chore]
     naming_with_key: '{prefix}/{ISSUE-KEY}-{kebab-slug}'
@@ -341,7 +360,7 @@ evidence:
     - { id: lint, cmd: bun run lint:check, where: [pre-push, ci] }
     - { id: types, cmd: bun run types:check, where: [pre-push, ci] }
     - { id: unit, cmd: bun test, where: [pre-push, ci] }
-    - { id: repo-gates, cmd: bun run repo:check, where: [ci] }
+    - { id: repo-gates, cmd: bun run repo:gates, where: [ci] }
   # Checks an agent session runs and attests. Each entry: {id, kind, tool, envs, min_depth, paths, cmd}.
   # kind: what is produced (e.g. screenshots, exploratory, test-run, api-calls). tool: the tool that produces it.
   # envs: environments to run against. min_depth: lowest depth that requires the check.
@@ -349,6 +368,7 @@ evidence:
   # attests a JUnit XML or Playwright JSON report of the changed tests: at least one test, none failing.
   # cmd: optional, the command the tester runs, so two testers run the same thing; `bun run edd plan`
   # prints it with {out} (the check's artifact folder), {env} and {changed} (the changed test files) filled.
+  # stage: optional list of change | promote | post-deploy, where the check can be required; absent = [change].
   agentic:
     - id: board-screens
       kind: screenshots
@@ -430,8 +450,17 @@ evidence:
       - { paths: ['**/*.md', 'docs/**', '.agents/instructions/**'], depth: none }
       - { paths: ['.agents/skills/**'], depth: none }
       - { paths: ['cli/sprint-board/app/**', 'cli/evidence-page/**'], depth: light }
-      - { paths: ['tests/**', 'api/**'], depth: standard }
       - { paths: ['tests/components/**', 'tests/fixtures/**', 'playwright.config.ts'], depth: deep }
+      - { paths: ['tests/**/e2e/**', 'tests/**/integration/**'], depth: standard }
+      - { paths: ['tests/utils/**/*.test.ts'], depth: none }
+      - { paths: ['tests/**', 'api/**'], depth: standard }
+  # Optional promotion block (absent: no risk tier). `bun run edd plan --promote <source> <target>` reads it:
+  # promote:
+  #   regression_at: deep         # a range at this depth or higher is critical and runs the regression
+  #   unmatched: regression       # a file no depth rule matches: regression | default
+  #   labels: [edd:regression]    # a merged PR in the range with one of these labels is critical
+  #   regression: [e2e-regression] # ids of test-run checks with stage [promote], run on the exact candidate
+  #   smoke: [prod-smoke]         # ids of checks with stage [post-deploy], run on the deployment of the merge
   # What always needs a person.
   human:
     paths: # gate paths: the record and the PR block mark a change touching any of them (touches_gate); no verdict depends on it, and a depth rule gives them standard
@@ -458,7 +487,7 @@ evidence:
         git_strategy.branches,
         git_strategy.protected,
         git_strategy.policy,
-      ] # keys of .agents/project.yaml that are gate keys; these five are gate keys whatever this list says
+      ] # keys of .agents/project.yaml that are gate keys; these five, git_strategy.branch_policy, git_strategy.delivery and git_strategy.decisions.promote_method are gate keys whatever this list says
   review:
     bot: null # login of a review bot whose findings must be resolved before merge, or null
     max_rounds: 2 # cap on review-bot loop rounds

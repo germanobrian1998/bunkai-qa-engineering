@@ -22,8 +22,10 @@
  *            enforces, `gh pr merge --auto` is safe), or else when every
  *            contract check is green on <sha> (default HEAD), so the agent
  *            merges without --auto; exit 1 otherwise, including an
- *            unreadable host or no GitHub origin. merge_mode comes from
- *            origin/<base>: `manual` always exits 1, and `human-approves`
+ *            unreadable host or no GitHub origin. The merge_mode of <base>
+ *            and its contract checks come from the default branch, where the
+ *            evidence verifier reads the contract (origin/HEAD, else
+ *            origin/<production>, else origin/<base>): `manual` always exits 1, and `human-approves`
  *            also needs a host rule that requires an approval of the last
  *            push, or a person's approval of <sha> itself.
  *            Exit 1 on UNACCEPTED drift; 0 in parity, when every drift is listed
@@ -37,6 +39,7 @@
  *            Refuses to LOOSEN protection unless `--allow-loosening`.
  *            Keeps every ref the host ruleset already covers; `--narrow-refs`
  *            drops the ones git_strategy.protected does not list (a loosening).
+ *            With git_strategy.branch_policy, one ruleset per policy group.
  *   plan     Print the ruleset and repo settings git_strategy implies, and exit.
  *            No host calls.
  *   migrate  Move git_strategy.policy to `evidence` where the migration table
@@ -78,6 +81,7 @@ import pc from 'picocolors';
 
 import { parse as parseYaml } from 'yaml';
 import { pickLang } from '../cli/lib/ui/strings.ts';
+import { BranchPolicyError, DIRECT_PUSH_VALUES, MERGE_MODES, protectedOf, validateBranchPolicy } from './lib/edd/branch-policy.ts';
 import { parseSetupFlags, promptAsk, runSetup } from './lib/git-policy-setup.ts';
 
 const REPO_ROOT = join(import.meta.dir, '..');
@@ -143,7 +147,7 @@ export interface RepoSettingsPatch {
 
 export interface MigrationTarget { direct_push_to_protected: string, merge_mode: string }
 
-export interface YamlEdit { path: string[], value: string }
+export interface YamlEdit { path: string[], value: string, create?: boolean }
 
 export interface ActionsWorkflowPermissions {
   default_workflow_permissions?: string
@@ -219,12 +223,6 @@ function ghExitCode(path: string): number {
   catch { return 1; }
 }
 
-/** The `login` `gh` is currently authenticated as. Named in every UNKNOWN report. */
-function activeGitHubAccount(): string | null {
-  const me = gh('user') as { login?: string } | null;
-  return typeof me?.login === 'string' ? me.login : null;
-}
-
 function readStrategy(): GitStrategy {
   if (!existsSync(PROJECT_YAML)) { fail(`.agents/project.yaml not found at ${PROJECT_YAML}`); }
   const doc = parseYaml(readFileSync(PROJECT_YAML, 'utf8')) as Record<string, unknown>;
@@ -239,14 +237,14 @@ function readStrategy(): GitStrategy {
       '  Branch policy is a per-project decision; this script never invents one, so the block is not auto-created.',
       '  Fix: ask your AI agent to "set up our git strategy" — git-flow-master\'s Strategy Setup questionnaire',
       '  writes the `git_strategy:` block (strategy, branches, protection policy) into .agents/project.yaml.',
-      '  Until then, this check keeps failing — including the pre-push hook that runs it on every push.',
+      '  Until then, this check keeps failing, and so does every hook that runs it.',
     ].join('\n'));
   }
   if (!gs.strategy || gs.strategy === 'null') {
     fail([
       '`git_strategy.strategy` is unset in .agents/project.yaml — the block exists but no strategy was ever chosen.',
       '  Fix: ask your AI agent to "set up our git strategy" (git-flow-master Strategy Setup) to fill it in.',
-      '  Until then, this check keeps failing — including the pre-push hook that runs it on every push.',
+      '  Until then, this check keeps failing, and so does every hook that runs it.',
     ].join('\n'));
   }
   return gs;
@@ -320,26 +318,7 @@ function hasCodeowners(): boolean {
  * the strategy implies, and narrowing that silently would be a loosening.
  */
 export function protectedBranches(gs: GitStrategy): string[] {
-  const prod = gs.branches?.production ?? 'main';
-  const integ = gs.branches?.integration ?? null;
-  const byStrategy: Record<string, (string | null)[]> = {
-    'solo-main': [prod],
-    'github-flow': [prod],
-    'trunk-based': [prod],
-    'main-integration': [prod, integ],
-    'enterprise': [prod, integ],
-    'gitflow': [prod, integ ?? 'develop'],
-    'gitlab-flow': [prod, integ, 'main', 'pre-production', 'production'],
-    // `sdet` runs an EPHEMERAL per-suite trunk (`branches.ephemeral_pattern`) with
-    // `integration: null`. Protecting it would put ruleset friction on exactly the
-    // intermediate merges the strategy exists to keep frictionless, so only the
-    // production branch is covered. Listed explicitly rather than left to the
-    // default, because "the default happened to be right" is not a decision.
-    'sdet': [prod],
-  };
-  const base = byStrategy[gs.strategy] ?? [prod];
-  const declared = Array.isArray(gs.protected) ? gs.protected : [];
-  return [...new Set([...base, ...declared].filter((b): b is string => typeof b === 'string' && b.length > 0))];
+  return protectedOf(gs);
 }
 
 /** `feature_merge` decides which merge button the host offers. */
@@ -362,8 +341,7 @@ export function allowedMergeMethods(gs: GitStrategy): string[] | null {
 export const MANAGED_RULE_TYPES = new Set(['deletion', 'non_fast_forward', 'creation', 'pull_request', 'required_status_checks']);
 
 export const EDD_CHECK = 'edd/evidence';
-export const DIRECT_PUSH_VALUES = ['forbidden', 'confirm', 'allowed', 'evidence'];
-export const MERGE_MODES = ['auto', 'human-approves', 'manual'];
+export { DIRECT_PUSH_VALUES, MERGE_MODES };
 
 const MERGE_MODE_UNDECLARED_NOTE = 'merge_mode is not declared; defaulted to auto, so this is a warning until git_strategy.policy.merge_mode is set';
 const DIRECT_PUSH_UNDECLARED_NOTE = 'direct_push_to_protected is not declared; read as evidence, so this is a warning until it is set';
@@ -381,15 +359,130 @@ export function mergeMode(gs: GitStrategy): string {
   return gs.policy?.merge_mode ?? 'auto';
 }
 
+export function mergeContractRef(base: string, originHead: string | null, production: string | null, exists: (ref: string) => boolean): string {
+  const name = originHead?.startsWith('refs/remotes/origin/') ? originHead.slice('refs/remotes/origin/'.length) : production;
+  return name && exists(`origin/${name}`) ? `origin/${name}` : `origin/${base}`;
+}
+
+const BRANCH_POLICY_FIELDS = ['direct_push_to_protected', 'merge_mode', 'require_pr_reviews'] as const;
+
+export interface PolicyGroup { name: string, branches: string[], gs: GitStrategy }
+
+export function branchPolicyDeclared(gs: GitStrategy): boolean {
+  const map = (gs as { branch_policy?: unknown } | null)?.branch_policy;
+  return map !== null && map !== undefined;
+}
+
+function branchPolicyEntry(gs: GitStrategy, branch: string): Record<string, unknown> | null {
+  const map = (gs as { branch_policy?: unknown } | null)?.branch_policy;
+  if (map === null || typeof map !== 'object' || Array.isArray(map) || !Object.hasOwn(map, branch)) { return null; }
+  const entry = (map as Record<string, unknown>)[branch];
+  return entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+}
+
+export function branchStrategy(gs: GitStrategy, branch: string): GitStrategy {
+  const entry = branchPolicyEntry(gs, branch);
+  if (entry === null) { return gs; }
+  const over = Object.fromEntries(BRANCH_POLICY_FIELDS.filter(k => entry[k] !== null && entry[k] !== undefined).map(k => [k, entry[k]]));
+  return Object.keys(over).length === 0 ? gs : { ...gs, policy: { ...gs.policy, ...over } };
+}
+
+export function isManagedRuleset(name: unknown): boolean {
+  return name === RULESET_NAME || (typeof name === 'string' && name.startsWith('EDD '));
+}
+
+export function policyGroups(gs: GitStrategy): PolicyGroup[] {
+  const errors = validateBranchPolicy(gs);
+  if (errors.length > 0) { throw new BranchPolicyError(errors.join('\n')); }
+  const branches = protectedBranches(gs);
+  if (!branchPolicyDeclared(gs)) { return [{ name: RULESET_NAME, branches, gs }]; }
+  const prod = gs.branches?.production;
+  const production = typeof prod === 'string' && prod.length > 0 ? prod : 'main';
+  const byPolicy = new Map<string, string[]>();
+  for (const b of branches) {
+    const policy = branchStrategy(gs, b).policy as Record<string, unknown> | undefined;
+    const key = JSON.stringify(BRANCH_POLICY_FIELDS.map(k => policy?.[k] ?? null));
+    byPolicy.set(key, [...(byPolicy.get(key) ?? []), b]);
+  }
+  const groups = [...byPolicy.values()].map(list => ({
+    name: list.includes(production) ? RULESET_NAME : `EDD ${list.join(',')}`,
+    branches: list,
+    gs: branchStrategy(gs, list[0] ?? production),
+  }));
+  const names = groups.map(g => g.name);
+  const clash = names.find((n, i) => names.indexOf(n) !== i);
+  if (clash !== undefined) { throw new BranchPolicyError(`git_strategy.branch_policy: two policy groups would share the ruleset name ${JSON.stringify(clash)}; rename a branch so the names differ`); }
+  return groups.sort((a, b) => Number(b.name === RULESET_NAME) - Number(a.name === RULESET_NAME));
+}
+
+const PUSH_RANK: Record<string, number> = { allowed: 0, evidence: 1, confirm: 2, forbidden: 3 };
+
+function pushRank(policy: string): number {
+  return Object.hasOwn(PUSH_RANK, policy) ? PUSH_RANK[policy] : 3;
+}
+
+export interface MapLoosening { branch: string, field: string, declared: string, effective: string }
+
+export function mapLoosening(gs: GitStrategy): MapLoosening[] {
+  const out: MapLoosening[] = [];
+  const base = effectiveForApply(gs);
+  const approvals = (g: GitStrategy): number => (directPushOpen(directPushPolicy(g)) ? 0 : expectedApprovals(g));
+  const lastPush = (g: GitStrategy): boolean => !directPushOpen(directPushPolicy(g)) && pullRequestModeParams(g).require_last_push_approval;
+  for (const branch of protectedBranches(gs)) {
+    const bg = branchStrategy(gs, branch);
+    if (bg === gs) { continue; }
+    const eff = effectiveForApply(bg);
+    const push = directPushPolicy(bg);
+    if (pushRank(push) < pushRank(directPushPolicy(gs))) {
+      out.push({ branch, field: 'direct_push_to_protected', declared: directPushPolicy(gs), effective: push });
+    }
+    else if (approvals(eff) < approvals(base)) {
+      out.push({ branch, field: bg.policy?.merge_mode === gs.policy?.merge_mode ? 'require_pr_reviews' : 'merge_mode', declared: `approvals ${approvals(base)}`, effective: `approvals ${approvals(eff)}` });
+    }
+    else if (lastPush(base) && !lastPush(eff)) {
+      out.push({ branch, field: 'merge_mode', declared: 'require_last_push_approval true', effective: 'require_last_push_approval false' });
+    }
+    if (statusChecksManaged(base) && !statusChecksManaged(eff)) {
+      out.push({ branch, field: 'required_checks', declared: `required: ${EDD_CHECK} and the contract checks`, effective: 'none managed' });
+    }
+  }
+  return out;
+}
+
+export function mapLooseningLine(l: MapLoosening): string {
+  return `${l.branch}.${l.field}: ${l.effective}, looser than git_strategy.policy (${l.declared}); git_strategy.branch_policy.${l.branch} declares it`;
+}
+
+export function mapLooseningFinding(l: MapLoosening): Finding {
+  return {
+    severity: 'info',
+    field: `branch_policy.${l.branch}.${l.field}`,
+    declared: l.declared,
+    enforced: mapLooseningLine(l),
+    note: 'A valid map may loosen a branch on purpose; apply asks --allow-loosening before the host follows it.',
+  };
+}
+
+export function mergeModeFor(gs: GitStrategy, branch: string): string {
+  const errors = validateBranchPolicy(gs);
+  if (errors.length > 0) { throw new BranchPolicyError(errors.join('\n')); }
+  const map = (gs as { branch_policy?: unknown }).branch_policy;
+  const entry = map !== null && typeof map === 'object' && Object.hasOwn(map, branch) ? (map as Record<string, unknown>)[branch] : null;
+  const mode = entry !== null && typeof entry === 'object' ? (entry as { merge_mode?: unknown }).merge_mode : undefined;
+  return typeof mode === 'string' ? mode : mergeMode(gs);
+}
+
 function isMergeModeField(field: string): boolean {
   return field === 'repo.allowed_merge_methods' || field.endsWith('.merge_mode') || field.endsWith('.required_checks');
 }
 
 export function softenUndeclared(gs: GitStrategy, findings: Finding[]): void {
-  const pushDeclared = directPushDeclared(gs);
-  const modeDeclared = mergeModeDeclared(gs);
   for (const f of findings) {
     if (f.severity !== 'drift') { continue; }
+    const dot = f.field.lastIndexOf('.');
+    const g = dot > 0 ? branchStrategy(gs, f.field.slice(0, dot)) : gs;
+    const pushDeclared = directPushDeclared(g);
+    const modeDeclared = mergeModeDeclared(g);
     if (!pushDeclared && f.field.endsWith('.direct_push_to_protected')) {
       f.severity = 'info';
       f.note = DIRECT_PUSH_UNDECLARED_NOTE;
@@ -481,16 +574,40 @@ export function missingCheckRuns(contexts: string[], checkRunsBody: unknown): st
   return [...new Set(contexts)].filter(c => !list.some(r => reported(r, c)));
 }
 
-export function prHeadCheckRuns(read: (path: string) => unknown | null, slug: string, production: string): unknown | null {
-  const pulls = read(`repos/${slug}/pulls?state=all&base=${production}&sort=created&direction=desc&per_page=10`);
-  if (!Array.isArray(pulls)) { return null; }
-  for (const pr of pulls as { head?: { sha?: unknown } }[]) {
-    const sha = pr?.head?.sha;
-    if (typeof sha !== 'string') { continue; }
-    const runs = read(`repos/${slug}/commits/${sha}/check-runs?check_name=${encodeURIComponent(EDD_CHECK)}&per_page=100`);
-    if (missingCheckRuns([EDD_CHECK], runs).length === 0) { return runs; }
+function eitherOf(branches: string | string[]): string {
+  const list = typeof branches === 'string' ? [branches] : branches;
+  return list.length <= 1 ? (list[0] ?? 'main') : `${list.slice(0, -1).join(', ')} or ${list.at(-1)}`;
+}
+
+export function prHeadCheckRuns(read: (path: string) => unknown | null, slug: string, bases: string | string[]): unknown | null {
+  let unread = false;
+  for (const base of typeof bases === 'string' ? [bases] : bases) {
+    const pulls = read(`repos/${slug}/pulls?state=all&base=${base}&sort=created&direction=desc&per_page=10`);
+    if (!Array.isArray(pulls)) {
+      unread = true;
+      continue;
+    }
+    for (const pr of pulls as { head?: { sha?: unknown } }[]) {
+      const sha = pr?.head?.sha;
+      if (typeof sha !== 'string') { continue; }
+      const runs = read(`repos/${slug}/commits/${sha}/check-runs?check_name=${encodeURIComponent(EDD_CHECK)}&per_page=100`);
+      if (missingCheckRuns([EDD_CHECK], runs).length === 0) { return runs; }
+    }
   }
-  return { check_runs: [] };
+  return unread ? null : { check_runs: [] };
+}
+
+export function tipCheckRuns(read: (path: string) => unknown | null, slug: string, branches: string[]): { check_runs: unknown[] } | null {
+  const all: unknown[] = [];
+  let readable = false;
+  for (const b of branches) {
+    const runs = (read(`repos/${slug}/commits/${b}/check-runs?per_page=100`) as { check_runs?: unknown } | null)?.check_runs;
+    if (Array.isArray(runs)) {
+      readable = true;
+      all.push(...runs);
+    }
+  }
+  return readable ? { check_runs: all } : null;
 }
 
 export function missingRequiredChecks(contexts: string[], tipCheckRuns: unknown, prCheckRuns: unknown): { tip: string[], pr: string[], prUnread: boolean } {
@@ -501,8 +618,8 @@ export function missingRequiredChecks(contexts: string[], tipCheckRuns: unknown,
   return { tip, pr, prUnread: pr.length > 0 && prCheckRuns === null };
 }
 
-export function prChecksUnread(production: string): string {
-  return `the pull requests into ${production} could not be read (network, token scope or rate limit), so whether ${EDD_CHECK} has reported on one is unknown; re-run when gh api can read them`;
+export function prChecksUnread(branches: string | string[]): string {
+  return `the pull requests into ${eitherOf(branches)} could not be read (network, token scope or rate limit), so whether ${EDD_CHECK} has reported on one is unknown; re-run when gh api can read them`;
 }
 
 export function evidenceWorkflowWarning(root: string): string | null {
@@ -510,8 +627,32 @@ export function evidenceWorkflowWarning(root: string): string | null {
   return `.github/workflows/evidence.yml is missing: nothing posts the ${EDD_CHECK} check, so a required ${EDD_CHECK} would hold every pull request. bun sync delivers it once when it is missing.`;
 }
 
-export function firstPullRequestNeeded(production: string): string {
-  return `${EDD_CHECK} has not reported on any of the latest pull requests into ${production}. It runs only on pull requests (pull_request_target), never on ${production} itself, so the first one has to be a pull request into ${production} opened after .github/workflows/evidence.yml is on ${production} (a draft is enough, it is never merged for this); its run reports ${EDD_CHECK} on the PR head. Then re-run.`;
+export function firstPullRequestNeeded(branches: string | string[]): string {
+  const list = typeof branches === 'string' ? [branches] : branches;
+  const into = eitherOf(list);
+  if (list.length <= 1) {
+    return `${EDD_CHECK} has not reported on any of the latest pull requests into ${into}. It runs only on pull requests (pull_request_target), never on ${into} itself, so the first one has to be a pull request into ${into} opened after .github/workflows/evidence.yml is on ${into} (a draft is enough, it is never merged for this); its run reports ${EDD_CHECK} on the PR head. Then re-run.`;
+  }
+  return `${EDD_CHECK} has not reported on any of the latest pull requests into the protected branches ${list.join(', ')}. It runs only on pull requests (pull_request_target), never on a branch tip, so the first one has to be a pull request into one of them opened after .github/workflows/evidence.yml is on that branch (a draft is enough, it is never merged for this); its run reports ${EDD_CHECK} on the PR head. Then re-run.`;
+}
+
+export function evidenceGuard(gs: GitStrategy, contexts: string[], read: (path: string) => unknown | null, slug: string): { integrationId: number | null, error: string | null } {
+  const branches = protectedBranches(gs);
+  const on = eitherOf(branches);
+  const tips = tipCheckRuns(read, slug, branches);
+  const integrationId = resolveIntegrationId(tips);
+  if (integrationId === null) {
+    return { integrationId, error: `No GitHub Actions check run exists yet on ${on} to read the GitHub Actions app id (integration_id) from. Run any GitHub Actions workflow on ${on} once, then re-run apply.` };
+  }
+  const needPr = contexts.includes(EDD_CHECK) && missingCheckRuns([EDD_CHECK], tips).length > 0;
+  const missing = missingRequiredChecks(contexts, tips, needPr ? prHeadCheckRuns(read, slug, branches) : null);
+  if (missing.tip.length > 0) {
+    return { integrationId, error: `No check run on ${on} has the name of these required contexts: ${missing.tip.join(', ')}. A required check that never reports blocks every merge. Run the CI jobs with those names on ${on} (or fix the ids in evidence.static), then re-run apply.` };
+  }
+  if (missing.pr.length > 0) {
+    return { integrationId, error: missing.prUnread ? prChecksUnread(branches) : firstPullRequestNeeded(branches) };
+  }
+  return { integrationId, error: null };
 }
 
 export function mergeGuard(rules: unknown): { ok: boolean, reason: string } {
@@ -776,8 +917,19 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
     let at = lines.findIndex(l => new RegExp(`^${top}:\\s*(?:#.*)?\\r?$`).test(l));
     if (at === -1) { throw new Error(`no block-style top-level ${top}: key`); }
     let inserted = false;
+    let fresh = -1;
+    let step = 2;
     for (let i = 0; i < rest.length; i++) {
       const key = rest[i] ?? '';
+      const last = i === rest.length - 1;
+      const line = (indent: number, eol: string): string => `${' '.repeat(indent)}${key}:${last ? ` ${e.value}` : ''}${eol}`;
+      if (fresh !== -1) {
+        lines.splice(at + 1, 0, line(fresh, (lines[at] ?? '').endsWith('\r') ? '\r' : ''));
+        at += 1;
+        fresh = last ? -1 : fresh + step;
+        inserted = inserted || last;
+        continue;
+      }
       const block = childBlock(lines, at);
       if (!block) { throw new Error(`no block under ${e.path.slice(0, i + 1).join('.')}`); }
       const found = findKeyLine(lines, block, key);
@@ -785,12 +937,17 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
         at = found;
         continue;
       }
-      if (i < rest.length - 1) { throw new Error(`no block-style ${e.path.slice(0, i + 2).join('.')}: key`); }
+      if (!last && e.create !== true) { throw new Error(`no block-style ${e.path.slice(0, i + 2).join('.')}: key`); }
       let end = block.end;
       while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
       const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
-      lines.splice(end, 0, `${' '.repeat(block.indent)}${key}: ${e.value}${eol}`);
-      inserted = true;
+      lines.splice(end, 0, line(block.indent, eol));
+      if (last) { inserted = true; }
+      else {
+        step = Math.max(1, block.indent - indentOf(lines[at] ?? ''));
+        fresh = block.indent + step;
+        at = end;
+      }
     }
     if (!inserted) {
       if (childBlock(lines, at) !== null) { throw new Error(`${e.path.join('.')} is a block, not a scalar line`); }
@@ -799,6 +956,7 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
   }
   const out = lines.join('\n');
 
+  const pristine = parseYaml(text) as unknown;
   const before = parseYaml(text) as unknown;
   const after = parseYaml(out) as unknown;
   for (const e of edits) {
@@ -806,10 +964,61 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
     if (!Bun.deepEquals(readPath(after, e.path), want)) {
       throw new Error(`the spliced file does not parse back to ${e.path.join('.')}: ${e.value}`);
     }
-    deletePath(before, e.path);
-    deletePath(after, e.path);
+  }
+  for (const e of edits) {
+    const cut = e.path.findIndex((_, i) => readPath(pristine, e.path.slice(0, i + 1)) === undefined);
+    const path = cut === -1 ? e.path : e.path.slice(0, cut + 1);
+    deletePath(before, path);
+    deletePath(after, path);
   }
   if (!Bun.deepEquals(before, after)) { throw new Error('the splice changed more than the keys it was given'); }
+  return out;
+}
+
+export function spliceListItems(text: string, path: string[], items: string[]): string {
+  const [top, ...rest] = path;
+  if (!top || rest.length === 0) { throw new Error(`not a nested key: ${path.join('.')}`); }
+  const lines = text.split('\n');
+  let at = lines.findIndex(l => new RegExp(`^${top}:\\s*(?:#.*)?\\r?$`).test(l));
+  if (at === -1) { throw new Error(`no block-style top-level ${top}: key`); }
+  let created = false;
+  for (let i = 0; i < rest.length && !created; i++) {
+    const key = rest[i] ?? '';
+    const block = childBlock(lines, at);
+    if (!block) { throw new Error(`no block under ${path.slice(0, i + 1).join('.')}`); }
+    const found = findKeyLine(lines, block, key);
+    if (found !== -1) {
+      at = found;
+      continue;
+    }
+    if (i < rest.length - 1) { throw new Error(`no block-style ${path.slice(0, i + 2).join('.')}: key`); }
+    let end = block.end;
+    while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
+    const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
+    const step = Math.max(1, block.indent - indentOf(lines[at] ?? ''));
+    lines.splice(end, 0, `${' '.repeat(block.indent)}${key}:${eol}`, ...items.map(it => `${' '.repeat(block.indent + step)}- ${it}${eol}`));
+    created = true;
+  }
+  if (!created) {
+    const body = (lines[at] ?? '').replace(/\r$/, '');
+    const inline = body.slice(body.indexOf(':') + 1).replace(/\s#.*$/, '').trim();
+    const block = childBlock(lines, at);
+    const first = block ? lines.slice(block.start, block.end).find(isYamlContent) : undefined;
+    if (inline !== '' || !block || !first?.trimStart().startsWith('- ')) { throw new Error(`${path.join('.')} is not a block sequence: add the items by hand`); }
+    let end = block.end;
+    while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
+    const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
+    lines.splice(end, 0, ...items.map(it => `${' '.repeat(block.indent)}- ${it}${eol}`));
+  }
+  const out = lines.join('\n');
+  const before = parseYaml(text) as unknown;
+  const after = parseYaml(out) as unknown;
+  const had = readPath(before, path);
+  const want = [...(Array.isArray(had) ? had : []), ...items.map(it => (parseYaml(`- ${it}`) as unknown[])[0])];
+  if (!Bun.deepEquals(readPath(after, path), want)) { throw new Error(`the spliced file does not parse back to ${path.join('.')} plus the new items`); }
+  deletePath(before, path);
+  deletePath(after, path);
+  if (!Bun.deepEquals(before, after)) { throw new Error('the splice changed more than the list it was given'); }
   return out;
 }
 
@@ -925,8 +1134,8 @@ export function planRefInclude(branches: string[], hostInclude: string[], narrow
     : { include: [...hostInclude, ...added], carried, added, dropped: [] };
 }
 
-export function refLoosening(refs: RefPlan): string[] {
-  return refs.dropped.map(r => `ruleset ${RULESET_NAME}: stops covering ${r} (the host ruleset includes it; git_strategy.protected does not list it)`);
+export function refLoosening(refs: RefPlan, name: string = RULESET_NAME): string[] {
+  return refs.dropped.map(r => `ruleset ${name}: stops covering ${r} (the host ruleset includes it; git_strategy.protected does not list it)`);
 }
 
 export function refCoverageFinding(refs: RefPlan): Finding | null {
@@ -940,9 +1149,98 @@ export function refCoverageFinding(refs: RefPlan): Finding | null {
   };
 }
 
-export function rulesetBody(gs: GitStrategy, branches: string[], rules: Rule[], existing: boolean): Record<string, unknown> {
+export function rulesetCovers(include: string[], branch: string, defaultBranch: string | null): boolean {
+  const ref = toRef(branch);
+  return include.some(r => r === ref || r === '~ALL' || (r === '~DEFAULT_BRANCH' && defaultBranch === branch) || (/[*?[]/.test(r) && new Bun.Glob(r).match(ref)));
+}
+
+export function strictestRules(lists: Rule[][]): Rule[] {
+  if (lists.length === 1) { return lists[0] ?? []; }
+  const out: Rule[] = [];
+  for (const r of lists.flat()) {
+    if (r.type !== 'pull_request' && r.type !== 'required_status_checks' && !out.some(o => o.type === r.type)) { out.push(r); }
+  }
+  const prs = lists.flat().filter(r => r.type === 'pull_request').map(r => (r.parameters ?? {}) as Partial<PullRequestParams>);
+  if (prs.length > 0) {
+    const methods = prs.map(p => p.allowed_merge_methods).filter((m): m is string[] => Array.isArray(m));
+    out.push({
+      type: 'pull_request',
+      parameters: {
+        required_approving_review_count: Math.max(...prs.map(p => p.required_approving_review_count ?? 0)),
+        require_code_owner_review: prs.some(p => p.require_code_owner_review === true),
+        required_review_thread_resolution: prs.some(p => p.required_review_thread_resolution === true),
+        dismiss_stale_reviews_on_push: prs.some(p => p.dismiss_stale_reviews_on_push === true),
+        require_last_push_approval: prs.some(p => p.require_last_push_approval === true),
+        ...(methods.length > 0 ? { allowed_merge_methods: methods.reduce((a, b) => a.filter(m => b.includes(m))) } : {}),
+      },
+    });
+  }
+  const checks = lists.flat().filter(r => r.type === 'required_status_checks');
+  if (checks.length > 0) {
+    const contexts = new Map<string, StatusCheck>();
+    for (const c of statusChecksOf(checks)) {
+      if (!contexts.has(c.context)) { contexts.set(c.context, c); }
+    }
+    out.push({
+      type: 'required_status_checks',
+      parameters: {
+        strict_required_status_checks_policy: checks.some(r => r.parameters?.strict_required_status_checks_policy === true),
+        required_status_checks: [...contexts.values()],
+      },
+    });
+  }
+  return out;
+}
+
+export interface HostRuleset { name: string, include: string[], exclude?: string[], active?: boolean }
+
+export function rulesetCoversBranch(r: HostRuleset, branch: string, defaultBranch: string | null): boolean {
+  return r.active !== false && rulesetCovers(r.include, branch, defaultBranch) && !rulesetCovers(r.exclude ?? [], branch, defaultBranch);
+}
+
+export function hostRulesetOf(name: string, detail: unknown): HostRuleset | null {
+  const include = rulesetIncludeOf(detail);
+  if (include === null) { return null; }
+  const d = detail as { enforcement?: unknown, conditions?: { ref_name?: { exclude?: unknown } } };
+  const exclude = d.conditions?.ref_name?.exclude;
+  return { name, include, exclude: Array.isArray(exclude) ? exclude.filter((r): r is string => typeof r === 'string') : [], active: d.enforcement === undefined || d.enforcement === 'active' };
+}
+
+export function rulesetCoverageNotes(groups: PolicyGroup[], rulesets: HostRuleset[], defaultBranch: string | null): Finding[] {
+  const out: Finding[] = [];
+  const groupOf = (b: string): PolicyGroup | undefined => groups.find(g => g.branches.includes(b));
+  for (const g of groups) {
+    for (const b of g.branches) {
+      const covering = rulesets.filter(r => rulesetCoversBranch(r, b, defaultBranch)).map(r => r.name);
+      if (covering.length > 1) {
+        out.push({
+          severity: 'info',
+          field: `${b}.rulesets`,
+          declared: g.name,
+          enforced: `${b} is covered by ${covering.length} managed rulesets: ${covering.join(', ')}; GitHub applies the strictest rule of each, so ${b} gets more than the policy of ${g.name}`,
+          note: 'apply moves the branch out of the other ruleset; when that is a loosening for the branch it needs --narrow-refs --allow-loosening.',
+        });
+      }
+    }
+  }
+  const home = defaultBranch === null ? undefined : groupOf(defaultBranch);
+  for (const r of rulesets) {
+    if (home !== undefined && r.active !== false && r.include.includes('~DEFAULT_BRANCH') && home.name !== r.name) {
+      out.push({
+        severity: 'info',
+        field: `ruleset.${r.name}.default_branch`,
+        declared: home.name,
+        enforced: `ruleset ${r.name} includes ~DEFAULT_BRANCH, which is ${defaultBranch}, and git_strategy gives ${defaultBranch} the policy of ${home.name}`,
+        note: `${defaultBranch} keeps the rules of both. Drop ~DEFAULT_BRANCH from ${r.name} with apply --narrow-refs --allow-loosening.`,
+      });
+    }
+  }
+  return out;
+}
+
+export function rulesetBody(gs: GitStrategy, branches: string[], rules: Rule[], existing: boolean, name: string = RULESET_NAME): Record<string, unknown> {
   return {
-    name: RULESET_NAME,
+    name,
     target: 'branch',
     enforcement: 'active',
     conditions: { ref_name: { include: [...new Set(branches.map(toRef))], exclude: [] } },
@@ -979,7 +1277,7 @@ export function describeRules(rules: Rule[]): string[] {
  * omitted and `current_user_can_bypass: "never"`. Coercing that to `[]` turns
  * "you may not look" into "there is nothing there", and on any machine holding
  * two GitHub accounts it reports a bypass list nobody touched as overnight host
- * drift — exit 1, blocking `repo:check` and the pre-push hook.
+ * drift — exit 1, blocking every caller that gates on it.
  *
  * A PRIVILEGED caller on a ruleset with no bypass actors gets `[]`: a present,
  * empty array. So the discriminator is the SHAPE of the field, never its length.
@@ -1049,35 +1347,51 @@ export function classifyAccepted(findings: Finding[], accepted: AcceptedDivergen
   return acceptedByField;
 }
 
-function readHost(slug: string, branch: string): HostReading {
-  const rules = (gh(`repos/${slug}/rules/branches/${branch}`) as Rule[] | null) ?? [];
-  const code = ghExitCode(`repos/${slug}/branches/${branch}/protection`);
+export interface PolicyHost {
+  read: (path: string, args?: string[]) => unknown | null
+  classic: (path: string) => number
+  send: (method: string, path: string, body: unknown) => { ok: boolean, error: string }
+  codeowners: boolean
+  evidence: EvidenceContract | null
+}
+
+let sendCount = 0;
+
+function ghSend(method: string, path: string, body: unknown): { ok: boolean, error: string } {
+  const tmp = join(tmpdir(), `git-policy-${process.pid}-${sendCount++}.json`);
+  writeFileSync(tmp, JSON.stringify(body));
+  const p = Bun.spawnSync(['gh', 'api', '-X', method, path, '--input', tmp], { stdout: 'pipe', stderr: 'pipe' });
+  return { ok: p.exitCode === 0, error: p.stderr.toString().trim() };
+}
+
+function liveHost(): PolicyHost {
+  return { read: (path, args) => gh(path, args), classic: ghExitCode, send: ghSend, codeowners: hasCodeowners(), evidence: readEvidence() };
+}
+
+function readHost(host: PolicyHost, slug: string, branch: string): HostReading {
+  const rules = (host.read(`repos/${slug}/rules/branches/${branch}`) as Rule[] | null) ?? [];
+  const code = host.classic(`repos/${slug}/branches/${branch}/protection`);
   const classicStatus = code === 0 ? 'configured' : code === 1 ? 'not-configured' : 'forbidden';
   return { branch, rulesetRules: rules, classicStatus };
 }
 
-function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
+export function verify(gs: GitStrategy, slug: string, stamp: boolean, host: PolicyHost = liveHost()): number {
   // Preflight: no host reading means no finding, not a drift. Exit 0 with a loud
-  // warning so hooks (pre-push) and `repo:check` never block on a machine that is
+  // warning so a caller (a hook, a repo check) never blocks on a machine that is
   // offline, unauthenticated, or missing `gh` — absence of data is not parity.
-  const repo = gh(`repos/${slug}`) as RepoSettingsPatch | null;
+  const repo = host.read(`repos/${slug}`) as RepoSettingsPatch | null;
   if (repo === null) {
     log.warn(`Cannot reach ${slug} via \`gh api\` (no gh binary, no auth, or no network).`);
     log.dim('Parity NOT verified — skipping. Run `bun run git:policy verify` from a connected, authenticated shell.');
     return 0;
   }
 
+  const groups = policyGroups(gs);
   const branches = protectedBranches(gs);
-  const codeowners = hasCodeowners();
+  const codeowners = host.codeowners;
   const findings: Finding[] = [];
   const accepted = gs.policy?.accepted_divergences ?? [];
-  const declaredPush = directPushPolicy(gs);
-  const pushOpen = directPushOpen(declaredPush);
-  const checksManaged = statusChecksManaged(gs);
-  const onChecks = mergesOnChecks(gs);
-  const modeParams = pullRequestModeParams(gs);
-  const reviewsFollowMode = mergeModeDeclared(gs) && onChecks;
-  const contexts = requiredCheckContexts(readEvidence());
+  const contexts = requiredCheckContexts(host.evidence);
   const pushModeFinding = (field: string, declared: string[], enforced: string[], unknown: string[]): void => {
     if (declared.length > 0) {
       findings.push({ severity: 'drift', field, declared: declared.join(', '), enforced: enforced.join(', ') });
@@ -1096,18 +1410,25 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
   console.log('');
 
   for (const branch of branches) {
-    const host = readHost(slug, branch);
-    const pr = host.rulesetRules.find(r => r.type === 'pull_request');
+    const bg = branchStrategy(gs, branch);
+    const declaredPush = directPushPolicy(bg);
+    const pushOpen = directPushOpen(declaredPush);
+    const checksManaged = statusChecksManaged(bg);
+    const onChecks = mergesOnChecks(bg);
+    const modeParams = pullRequestModeParams(bg);
+    const reviewsFollowMode = mergeModeDeclared(bg) && onChecks;
+    const reading = readHost(host, slug, branch);
+    const pr = reading.rulesetRules.find(r => r.type === 'pull_request');
     const p = (pr?.parameters ?? {}) as Partial<PullRequestParams>;
 
     console.log(pc.bold(`Branch ${branch}`));
-    if (host.rulesetRules.length === 0) {
+    if (reading.rulesetRules.length === 0) {
       console.log('  no ruleset rules apply');
     }
     else {
-      console.log(`  rules: ${host.rulesetRules.map(r => r.type).join(', ')}`);
+      console.log(`  rules: ${reading.rulesetRules.map(r => r.type).join(', ')}`);
     }
-    if (host.classicStatus === 'configured') {
+    if (reading.classicStatus === 'configured') {
       console.log(`  ${pc.yellow('classic branch protection ALSO configured')} — two mechanisms union on this branch`);
     }
 
@@ -1132,7 +1453,7 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
     }
 
     // --- reviews ---
-    const declaredReviews = gs.policy?.require_pr_reviews;
+    const declaredReviews = bg.policy?.require_pr_reviews;
     const enforcedReviews = pr ? (p.required_approving_review_count ?? 0) : null;
     if (!reviewsFollowMode && declaredReviews !== null && declaredReviews !== undefined && enforcedReviews !== null && declaredReviews !== enforcedReviews) {
       findings.push({
@@ -1191,10 +1512,10 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
         modeEnforced.push(`require_last_push_approval ${gotLastPush}`);
       }
     }
-    pushModeFinding(`${branch}.merge_mode`, modeDeclared.length > 0 ? [...modeDeclared, `(merge_mode: ${mergeMode(gs)})`] : [], modeEnforced, modeUnknown);
+    pushModeFinding(`${branch}.merge_mode`, modeDeclared.length > 0 ? [...modeDeclared, `(merge_mode: ${mergeMode(bg)})`] : [], modeEnforced, modeUnknown);
 
     if (checksManaged) {
-      const hostChecks = statusChecksOf(host.rulesetRules);
+      const hostChecks = statusChecksOf(reading.rulesetRules);
       const missing = contexts.filter(c => !hostChecks.some(h => h.context === c));
       const eddBound = hostChecks.some(h => h.context === EDD_CHECK && typeof h.integration_id === 'number');
       if (missing.length > 0 || !eddBound) {
@@ -1214,7 +1535,7 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
 
     // --- force-push / deletion guards ---
     for (const t of ['non_fast_forward', 'deletion'] as const) {
-      if (!host.rulesetRules.some(r => r.type === t)) {
+      if (!reading.rulesetRules.some(r => r.type === t)) {
         findings.push({
           severity: 'info',
           field: `${branch}.${t}`,
@@ -1239,10 +1560,15 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
   }
 
   // --- admin bypass ---
-  const rs = (gh(`repos/${slug}/rulesets`) as { id: number, name: string }[] | null) ?? [];
+  const rs = (host.read(`repos/${slug}/rulesets`) as { id: number, name: string }[] | null) ?? [];
+  const details = new Map<number, unknown>();
+  const detailOf = (id: number): unknown => {
+    if (!details.has(id)) { details.set(id, host.read(`repos/${slug}/rulesets/${id}`)); }
+    return details.get(id) ?? null;
+  };
   const target = rs.find(r => r.name === RULESET_NAME) ?? rs[0];
   if (target) {
-    const detail = gh(`repos/${slug}/rulesets/${target.id}`) as RulesetDetail | null;
+    const detail = detailOf(target.id) as RulesetDetail | null;
     const bypass = assessBypass(detail);
     const hostInclude = target.name === RULESET_NAME ? rulesetIncludeOf(detail) : null;
     const coverage = hostInclude ? refCoverageFinding(planRefInclude(branches, hostInclude, false)) : null;
@@ -1263,7 +1589,8 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
     else {
       // The ruleset did not change; the READER did. Report who is asking and
       // how to ask as someone who can see the answer — then get out of the way.
-      const who = activeGitHubAccount();
+      const me = host.read('user') as { login?: string } | null;
+      const who = typeof me?.login === 'string' ? me.login : null;
       console.log(`  bypass_actors: ${pc.yellow('UNKNOWN')} — ${bypass.reason}`);
       console.log(pc.dim(`  active gh account: ${who ?? 'could not be resolved'}`));
       console.log(pc.dim('  To read it: `gh auth switch --user <repo-admin>` (or `gh auth login`), then re-run verify.'));
@@ -1280,9 +1607,17 @@ function verify(gs: GitStrategy, slug: string, stamp: boolean): number {
   }
 
   // --- the Actions approval switch, reported from the EDD rollout on (corrections 17) ---
-  const actionsFinding = actionsApprovalFinding(gs, gh(`repos/${slug}/actions/permissions/workflow`) as ActionsWorkflowPermissions | null);
+  const managed = rs.filter(r => isManagedRuleset(r?.name)).flatMap((r) => {
+    const read = hostRulesetOf(r.name, detailOf(r.id));
+    return read === null ? [] : [read];
+  });
+  const defaultBranch = (repo as { default_branch?: unknown }).default_branch;
+  findings.push(...rulesetCoverageNotes(groups, managed, typeof defaultBranch === 'string' ? defaultBranch : null));
+  findings.push(...mapLoosening(gs).map(mapLooseningFinding));
+
+  const actionsFinding = actionsApprovalFinding(groups.find(g => mergesOnChecks(g.gs))?.gs ?? gs, host.read(`repos/${slug}/actions/permissions/workflow`) as ActionsWorkflowPermissions | null);
   if (actionsFinding) { findings.push(actionsFinding); }
-  const prtFinding = pullRequestTargetFinding(pullRequestTargetVerdict((repo as { visibility?: unknown }).visibility, readActionsPolicies((p, a) => gh(p, a), slug)));
+  const prtFinding = pullRequestTargetFinding(pullRequestTargetVerdict((repo as { visibility?: unknown }).visibility, readActionsPolicies((p, a) => host.read(p, a), slug)));
   if (prtFinding) { findings.push(prtFinding); }
 
   // --- accepted divergences: declared drift the project has formally signed off ---
@@ -1421,81 +1756,102 @@ export function detectLoosening(current: Rule[], next: Rule[], slug: string, bra
   return out;
 }
 
-function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosening: boolean, narrowRefs: boolean): number {
+interface GroupWrite {
+  group: PolicyGroup
+  existing: { id: number, name: string } | null
+  current: Rule[]
+  refs: RefPlan
+  moved: string[]
+  rules: Rule[]
+}
+
+export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosening: boolean, narrowRefs: boolean, host: PolicyHost = liveHost()): number {
   // Unlike verify, an unreachable host here is FATAL: apply derives its payload
   // from the host's current rules, and an empty reading would masquerade as
   // "no ruleset exists" and produce a CREATE payload that drops every host rule.
-  const repo = gh(`repos/${slug}`) as RepoSettingsPatch | null;
+  const repo = host.read(`repos/${slug}`) as (RepoSettingsPatch & { default_branch?: unknown }) | null;
   if (repo === null) {
     log.err(`Cannot reach ${slug} via \`gh api\` (no gh binary, no auth, or no network). Refusing to derive a ruleset from an empty host reading.`);
     return 1;
   }
+  const defaultBranch = typeof repo.default_branch === 'string' ? repo.default_branch : null;
 
-  const eff = effectiveForApply(gs);
-  if (eff !== gs) {
+  const groups = policyGroups(gs);
+  const effs = groups.map(g => effectiveForApply(g.gs));
+  if (effs.some((e, i) => e !== groups[i]?.gs)) {
     log.info('merge_mode is not declared, so apply derives as manual: no auto-merge, no managed required checks, approvals from require_pr_reviews. To opt in, declare git_strategy.policy.merge_mode.');
   }
 
-  const contexts = requiredCheckContexts(readEvidence());
+  const contexts = requiredCheckContexts(host.evidence);
   let integrationId: number | null = null;
-  if (statusChecksManaged(eff)) {
-    const ref = gs.branches?.production ?? 'main';
-    const checkRuns = gh(`repos/${slug}/commits/${ref}/check-runs?per_page=100`);
-    integrationId = resolveIntegrationId(checkRuns);
-    if (integrationId === null) {
-      log.err(`No GitHub Actions check run exists yet on ${ref} to read the GitHub Actions app id (integration_id) from. Run any GitHub Actions workflow on ${ref} once, then re-run apply.`);
+  if (effs.some(e => statusChecksManaged(e))) {
+    const guard = evidenceGuard(gs, contexts, p => host.read(p), slug);
+    if (guard.error !== null) {
+      log.err(guard.error);
       return 1;
     }
-    const needPr = contexts.includes(EDD_CHECK) && missingCheckRuns([EDD_CHECK], checkRuns).length > 0;
-    const missing = missingRequiredChecks(contexts, checkRuns, needPr ? prHeadCheckRuns(p => gh(p), slug, ref) : null);
-    if (missing.tip.length > 0) {
-      log.err(`No check run on ${ref} has the name of these required contexts: ${missing.tip.join(', ')}. A required check that never reports blocks every merge. Run the CI jobs with those names on ${ref} (or fix the ids in evidence.static), then re-run apply.`);
-      return 1;
-    }
-    if (missing.pr.length > 0) {
-      log.err(missing.prUnread ? prChecksUnread(ref) : firstPullRequestNeeded(ref));
-      return 1;
-    }
+    integrationId = guard.integrationId;
   }
 
   const branches = protectedBranches(gs);
-  const codeowners = hasCodeowners();
+  const codeowners = host.codeowners;
 
-  const rs = (gh(`repos/${slug}/rulesets`) as { id: number, name: string }[] | null) ?? [];
-  const existing = rs.find(r => r.name === RULESET_NAME) ?? null;
+  const rs = (host.read(`repos/${slug}/rulesets`) as { id: number, name: string }[] | null) ?? [];
+  const productionRuleset = rs.find(r => r.name === RULESET_NAME) ?? null;
+  const productionDetail = productionRuleset ? host.read(`repos/${slug}/rulesets/${productionRuleset.id}`) as { rules?: Rule[] } | null : null;
 
-  // Seed from whatever the ruleset already holds so unmanaged rules survive.
-  const currentRuleset = existing
-    ? (gh(`repos/${slug}/rulesets/${existing.id}`) as { rules?: Rule[] } | null)
-    : null;
-  const hostInclude = existing ? rulesetIncludeOf(currentRuleset) : [];
-  if (hostInclude === null) {
-    log.err(`Cannot read the branch list (conditions.ref_name.include) of ruleset ${RULESET_NAME} (id ${existing?.id}). Refusing to write a list that could drop a ref the host protects.`);
-    return 1;
+  const writes: GroupWrite[] = [];
+  for (const [i, group] of groups.entries()) {
+    const existing = rs.find(r => r.name === group.name) ?? null;
+    // Seed from whatever the ruleset already holds so unmanaged rules survive; a new group starts from the production ruleset its branches leave.
+    const currentRuleset = existing
+      ? (existing === productionRuleset ? productionDetail : host.read(`repos/${slug}/rulesets/${existing.id}`) as { rules?: Rule[] } | null)
+      : productionDetail;
+    const hostInclude = existing ? rulesetIncludeOf(currentRuleset) : [];
+    if (hostInclude === null) {
+      log.err(`Cannot read the branch list (conditions.ref_name.include) of ruleset ${group.name} (id ${existing?.id}). Refusing to write a list that could drop a ref the host protects.`);
+      return 1;
+    }
+    const elsewhere = branches.filter(b => !group.branches.includes(b)).map(toRef);
+    const moved = hostInclude.filter(r => elsewhere.includes(r));
+    const refs = planRefInclude(group.branches, hostInclude.filter(r => !moved.includes(r)), narrowRefs);
+    const rules = buildRules(effs[i], codeowners, currentRuleset?.rules ?? [], contexts, integrationId);
+    writes.push({ group, existing, current: existing ? currentRuleset?.rules ?? [] : [], refs, moved, rules });
   }
-  const refs = planRefInclude(branches, hostInclude, narrowRefs);
-  const nextRules = buildRules(eff, codeowners, currentRuleset?.rules ?? [], contexts, integrationId);
-  const repoPatch = repoSettingsPatch(eff, nextRules);
+  const repoPatch: RepoSettingsPatch = Object.assign({}, ...writes.map((w, i) => repoSettingsPatch(effs[i], w.rules)));
+
+  const stale = rs.filter(r => isManagedRuleset(r?.name) && !groups.some(g => g.name === r.name)).map((r) => {
+    const detail = host.read(`repos/${slug}/rulesets/${r.id}`) as { rules?: Rule[] } | null;
+    const read = hostRulesetOf(r.name, detail);
+    return { ruleset: r, include: read?.include ?? [], covers: read ?? { name: r.name, include: [], active: false }, rules: detail?.rules ?? [] };
+  });
 
   console.log(pc.bold('\nGit Policy Apply'));
   console.log('='.repeat(50));
   console.log(`Repository:  ${slug}`);
   console.log(`Strategy:    ${gs.strategy}`);
-  console.log(`Ruleset:     ${existing ? `${RULESET_NAME} (id ${existing.id}) — UPDATE` : `${RULESET_NAME} — CREATE`}`);
-  console.log(`Branches:    ${branches.join(', ')}`);
-  console.log(`Ruleset refs: ${refs.include.join(', ')}`);
-  if (refs.carried.length > 0) { console.log(`  kept from the host ruleset (git_strategy.protected does not list them): ${refs.carried.join(', ')}`); }
-  if (refs.dropped.length > 0) { console.log(`  dropped (--narrow-refs): ${refs.dropped.join(', ')}`); }
-  console.log(`CODEOWNERS:  ${codeowners ? 'present -> require_code_owner_review: true' : 'absent -> require_code_owner_review: false'}`);
-  console.log('');
-  console.log(pc.bold('Rules to write:'));
-  for (const line of describeRules(nextRules)) { console.log(`  ${line}`); }
-  console.log('');
+  for (const w of writes) {
+    console.log(`Ruleset:     ${w.existing ? `${w.group.name} (id ${w.existing.id}) — UPDATE` : `${w.group.name} — CREATE`}`);
+    console.log(`Branches:    ${w.group.branches.join(', ')}`);
+    console.log(`Ruleset refs: ${w.refs.include.join(', ')}`);
+    if (w.refs.carried.length > 0) { console.log(`  kept from the host ruleset (git_strategy.protected does not list them): ${w.refs.carried.join(', ')}`); }
+    if (w.refs.dropped.length > 0) { console.log(`  dropped (--narrow-refs): ${w.refs.dropped.join(', ')}`); }
+    if (w.moved.length > 0) { console.log(`  moved to the ruleset of their own policy group: ${w.moved.join(', ')}`); }
+    console.log(`CODEOWNERS:  ${codeowners ? 'present -> require_code_owner_review: true' : 'absent -> require_code_owner_review: false'}`);
+    console.log('');
+    console.log(pc.bold('Rules to write:'));
+    for (const line of describeRules(w.rules)) { console.log(`  ${line}`); }
+    console.log('');
+  }
+  for (const s of stale) {
+    console.log(`Kept, no group names it: ${s.ruleset.name} (id ${s.ruleset.id}), covers ${s.include.join(', ') || 'no readable ref'}. apply never deletes a ruleset; a repository admin removes it on the host once nothing needs it.`);
+    console.log('');
+  }
   console.log(pc.bold('Repo settings patch:'));
   console.log(Object.keys(repoPatch).length === 0 ? '  <none>' : `  ${JSON.stringify(repoPatch)}`);
   console.log('');
-  const actionsPatch = actionsSettingsPatch(eff);
-  const actionsHost = actionsPatch ? gh(`repos/${slug}/actions/permissions/workflow`) as ActionsWorkflowPermissions | null : null;
+  const actionsPatch = effs.map(e => actionsSettingsPatch(e)).find(p => p !== null) ?? null;
+  const actionsHost = actionsPatch ? host.read(`repos/${slug}/actions/permissions/workflow`) as ActionsWorkflowPermissions | null : null;
   const actionsWrite = actionsPatch !== null && actionsHost?.can_approve_pull_request_reviews === true;
   console.log(pc.bold('Actions settings patch:'));
   if (!actionsPatch) { console.log('  <none>'); }
@@ -1503,74 +1859,96 @@ function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosening: bo
   else { console.log(actionsWrite ? `  ${JSON.stringify(actionsPatch)}` : '  <none> (can_approve_pull_request_reviews is already false)'); }
   console.log('');
 
-  // Loosening check against every branch currently covered.
+  // Loosening check against every branch currently covered: the rules after apply are the strictest of every managed ruleset that still covers the branch.
+  const after = [
+    ...writes.map(w => ({ covers: { name: w.group.name, include: w.refs.include }, rules: w.rules })),
+    ...stale.map(s => ({ covers: s.covers, rules: s.rules })),
+  ];
   const loosenings: string[] = [];
+  const looseBranches = new Set<string>();
   for (const b of branches) {
-    const current = gh(`repos/${slug}/rules/branches/${b}`);
+    const current = host.read(`repos/${slug}/rules/branches/${b}`);
     if (!Array.isArray(current)) {
       log.err(`Cannot read the rules that apply to ${b} (repos/${slug}/rules/branches/${b}). Refusing to write without the reading the loosening check compares against.`);
       return 1;
     }
-    loosenings.push(...detectLoosening(current as Rule[], nextRules, slug, b));
+    const found = detectLoosening(current as Rule[], strictestRules(after.filter(a => rulesetCoversBranch(a.covers, b, defaultBranch)).map(a => a.rules)), slug, b);
+    if (found.length > 0) { looseBranches.add(b); }
+    loosenings.push(...found);
   }
-  loosenings.push(...refLoosening(refs));
+  const looseMoves = writes.flatMap(w => w.moved
+    .filter(r => branches.some(b => toRef(b) === r && looseBranches.has(b)))
+    .map(r => `ruleset ${w.group.name}: stops covering ${r}, which moves to the lighter ruleset of its own policy group (a narrowing)`));
+  loosenings.push(...looseMoves);
+  for (const w of writes) {
+    const carried = w.refs.include.filter(r => !branches.some(b => toRef(b) === r));
+    if (w.existing && carried.length > 0) {
+      loosenings.push(...detectLoosening(w.current, w.rules, slug, `ruleset ${w.group.name} on ${carried.join(', ')}`));
+    }
+    loosenings.push(...refLoosening(w.refs, w.group.name));
+  }
   loosenings.push(...mergeMethodWidening(repoPatch, repo));
 
   if (loosenings.length > 0) {
     log.warn('This would LOOSEN protection:');
     for (const l of loosenings) { console.log(`    ${pc.red('-')} ${l}`); }
+    if (looseMoves.length > 0 && !narrowRefs) {
+      console.log('');
+      log.err('Refusing to narrow a ruleset off a branch that moves to a lighter policy. Re-run with --narrow-refs --allow-loosening if this is intended.');
+      return 1;
+    }
     if (!allowLoosening) {
       console.log('');
-      fail('Refusing to loosen protection. Re-run with --allow-loosening if this is intended.');
+      log.err('Refusing to loosen protection. Re-run with --allow-loosening if this is intended.');
+      return 1;
     }
     console.log(pc.dim('  --allow-loosening given; proceeding.'));
     console.log('');
   }
 
-  const body = rulesetBody(gs, refs.include, nextRules, existing !== null);
+  const ordered = [...writes].sort((a, b) => Number(a.moved.length + a.refs.dropped.length > 0) - Number(b.moved.length + b.refs.dropped.length > 0));
+  const bodies = ordered.map(w => ({ w, body: rulesetBody(gs, w.refs.include, w.rules, w.existing !== null, w.group.name) }));
 
   if (!write) {
-    console.log(pc.bold('Payload (dry run — nothing sent):'));
-    console.log(JSON.stringify(body, null, 2));
-    console.log('');
+    for (const { w, body } of bodies) {
+      console.log(pc.bold(bodies.length === 1 ? 'Payload (dry run — nothing sent):' : `Payload for ${w.group.name} (dry run — nothing sent):`));
+      console.log(JSON.stringify(body, null, 2));
+      console.log('');
+    }
     log.info('Dry run. Re-run with --yes to write it.');
     return 0;
   }
 
-  const tmp = join(tmpdir(), `git-policy-${process.pid}.json`);
-  writeFileSync(tmp, JSON.stringify(body));
-  const path = existing ? `repos/${slug}/rulesets/${existing.id}` : `repos/${slug}/rulesets`;
-  // GitHub's "Update a repository ruleset" is PUT, not PATCH — PATCH returns 404.
-  const method = existing ? 'PUT' : 'POST';
-  const p = Bun.spawnSync(['gh', 'api', '-X', method, path, '--input', tmp], { stdout: 'pipe', stderr: 'pipe' });
-  if (p.exitCode !== 0) {
-    log.err(`${method} ${path} failed:`);
-    console.log(p.stderr.toString().trim());
-    return 1;
+  for (const { w, body } of bodies) {
+    const path = w.existing ? `repos/${slug}/rulesets/${w.existing.id}` : `repos/${slug}/rulesets`;
+    // GitHub's "Update a repository ruleset" is PUT, not PATCH — PATCH returns 404.
+    const method = w.existing ? 'PUT' : 'POST';
+    const sent = host.send(method, path, body);
+    if (!sent.ok) {
+      log.err(`${method} ${path} failed:`);
+      console.log(sent.error);
+      return 1;
+    }
+    log.ok(`${method} ${path} succeeded.`);
   }
-  log.ok(`${method} ${path} succeeded.`);
   if (Object.keys(repoPatch).length > 0) {
-    const repoTmp = join(tmpdir(), `git-policy-repo-${process.pid}.json`);
-    writeFileSync(repoTmp, JSON.stringify(repoPatch));
-    const rp = Bun.spawnSync(['gh', 'api', '-X', 'PATCH', `repos/${slug}`, '--input', repoTmp], { stdout: 'pipe', stderr: 'pipe' });
-    if (rp.exitCode !== 0) {
+    const sent = host.send('PATCH', `repos/${slug}`, repoPatch);
+    if (!sent.ok) {
       log.err(`PATCH repos/${slug} failed:`);
-      console.log(rp.stderr.toString().trim());
+      console.log(sent.error);
       return 1;
     }
     log.ok(`PATCH repos/${slug} succeeded.`);
   }
   if (actionsWrite) {
-    const actionsTmp = join(tmpdir(), `git-policy-actions-${process.pid}.json`);
     const payload = {
       ...(typeof actionsHost?.default_workflow_permissions === 'string' ? { default_workflow_permissions: actionsHost.default_workflow_permissions } : {}),
       ...actionsPatch,
     };
-    writeFileSync(actionsTmp, JSON.stringify(payload));
-    const ap = Bun.spawnSync(['gh', 'api', '-X', 'PUT', `repos/${slug}/actions/permissions/workflow`, '--input', actionsTmp], { stdout: 'pipe', stderr: 'pipe' });
-    if (ap.exitCode !== 0) {
+    const sent = host.send('PUT', `repos/${slug}/actions/permissions/workflow`, payload);
+    if (!sent.ok) {
       log.err(`PUT repos/${slug}/actions/permissions/workflow failed (a 409 means the organization locks this setting):`);
-      console.log(ap.stderr.toString().trim());
+      console.log(sent.error);
       return 1;
     }
     log.ok(`PUT repos/${slug}/actions/permissions/workflow succeeded.`);
@@ -1670,22 +2048,33 @@ function verifyMerge(base: string, head: string | null): number {
     log.err(url === null ? 'No \`origin\` remote: no host to prove the merge guard against.' : `origin is not a GitHub remote (${url}): no host to prove the merge guard against.`);
     return 1;
   }
-  const shown = Bun.spawnSync(['git', 'show', `origin/${base}:.agents/project.yaml`], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' });
+  const originHead = Bun.spawnSync(['git', 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' });
+  const local = existsSync(PROJECT_YAML) ? baseStrategy(readFileSync(PROJECT_YAML, 'utf8')) : null;
+  const production = typeof local?.branches?.production === 'string' ? local.branches.production : null;
+  const at = mergeContractRef(base, originHead.exitCode === 0 ? originHead.stdout.toString().trim() : null, production, ref => Bun.spawnSync(['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' }).exitCode === 0);
+  const shown = Bun.spawnSync(['git', 'show', `${at}:.agents/project.yaml`], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' });
   const gs = baseStrategy(shown.exitCode === 0 ? shown.stdout.toString() : null);
   if (gs === null) {
-    log.err(`${base}: .agents/project.yaml cannot be read from origin/${base}, so its merge_mode is unknown. Fetch origin/${base} and run this again; do not merge.`);
+    log.err(`${base}: .agents/project.yaml cannot be read from ${at}, the contract the evidence verifier reads, so the merge_mode of ${base} is unknown. Fetch ${at} and run this again; do not merge.`);
+    return 1;
+  }
+  let mode: string;
+  try { mode = mergeModeFor(gs, base); }
+  catch (e) {
+    if (!(e instanceof BranchPolicyError)) { throw e; }
+    log.err(`${base}: git_strategy.branch_policy at ${at} is not valid, so the merge_mode of ${base} is unknown; fix it and run this again, do not merge. ${e.message.replaceAll('\n', '; ')}`);
     return 1;
   }
   const sha = head ?? Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: REPO_ROOT, stdout: 'pipe' }).stdout.toString().trim();
   const rules = gh(`repos/${slug}/rules/branches/${base}`);
   const guard = mergeGuard(rules);
-  const contract = guard.ok ? null : evidenceAt(`origin/${base}`);
+  const contract = guard.ok ? null : evidenceAt(at);
   const runs = guard.ok || contract === null ? null : gh(`repos/${slug}/commits/${sha}/check-runs?per_page=100`);
   const verdict = runs === null ? null : headChecksVerdict(requiredCheckContexts(contract), runs);
-  const prs = mergeMode(gs) === 'human-approves' ? gh(`repos/${slug}/commits/${sha}/pulls`) as { number?: unknown, base?: { ref?: unknown } }[] | null : null;
+  const prs = mode === 'human-approves' ? gh(`repos/${slug}/commits/${sha}/pulls`) as { number?: unknown, base?: { ref?: unknown } }[] | null : null;
   const pr = Array.isArray(prs) ? prs.find(p => typeof p?.number === 'number' && p.base?.ref === base) : undefined;
   const approved = pr ? approvedFromReviews(gh(`repos/${slug}/pulls/${pr.number as number}/reviews?per_page=100`), sha) : false;
-  const d = mergeDecision({ base, sha, guard, mode: mergeMode(gs), verdict, approved, hostApproves: hostRequiresApproval(rules) });
+  const d = mergeDecision({ base, sha, guard, mode, verdict, approved, hostApproves: hostRequiresApproval(rules) });
   if (d.code === 0) { log.ok(d.message); }
   else { log.err(d.message); }
   return d.code;
@@ -1838,6 +2227,9 @@ COMMANDS
                       a required context has no check run on the production
                       branch.
   plan                Print the implied ruleset, repo and Actions settings. No host calls.
+                      With git_strategy.branch_policy: one block per policy group
+                      (ProtectPublic holds the production branch, the others are
+                      "EDD <branch>[,<branch>]") and the branches the map loosens.
   setup               Ask the branching strategy, who confirms a push and how a PR
                       is merged (Enter keeps each default), write those keys to
                       .agents/project.yaml, print the plan and a read-only
@@ -1858,7 +2250,8 @@ FLAGS
   --allow-loosening   (apply) permit a change that removes a guard or lowers the review bar
   --narrow-refs       (apply) drop the refs the host ruleset covers and git_strategy.protected
                       does not list (a loosening: needs --allow-loosening too). Without it
-                      apply keeps them.
+                      apply keeps them. Also needed, with --allow-loosening, to move a
+                      branch out of a ruleset into a lighter policy group.
   --strategy <slug>   (setup) answer the strategy question
   --push <value>      (setup) answer the push question: forbidden | confirm | allowed | evidence
   --merge <mode>      (setup) answer the merge question: auto | human-approves | manual
@@ -1866,7 +2259,11 @@ FLAGS
   --feature-merge <m> (setup) merge method: merge-commit (default while undecided) | squash | rebase-merge
   --plan-only         (setup) plan and preflight only: no GitHub write can happen
   --write-policy      (setup) write the answers to .agents/project.yaml without asking
-  --questions-json    (setup) print the three questions with their defaults as JSON, and exit
+  --preset <name>     (setup) fill push, merge and the delivery keys from a preset: continuous (the only one
+                      selectable today); with more than one protected branch it also writes the
+                      branch_policy chain and a starter evidence.promote block
+  --questions-json    (setup) print the questions with their defaults as JSON, and exit (a project whose
+                      strategy is not chosen yet gets the delivery preset question first)
   --help              this text
 
 NOTES
@@ -1876,6 +2273,14 @@ NOTES
 `;
 
 function main(): void {
+  try { run(); }
+  catch (e) {
+    if (!(e instanceof BranchPolicyError)) { throw e; }
+    fail(`git_strategy.branch_policy is not valid, so git:policy cannot group the protected branches; fix it and run this again. ${e.message.replaceAll('\n', '; ')}`);
+  }
+}
+
+function run(): void {
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h') || argv.length === 0) {
     console.log(HELP);
@@ -1906,7 +2311,7 @@ function main(): void {
     if (workflowWarning) { log.warn(workflowWarning); }
     const read = strategyForVerify(existsSync(PROJECT_YAML) ? parseYaml(readFileSync(PROJECT_YAML, 'utf8')) : null);
     if (read.missingBlock) {
-      log.warn('No `git_strategy:` block in .agents/project.yaml: verify reads it as an inherited `evidence` policy on main (Critical Rule #5), so drift only warns. Run the git-flow-master Strategy Setup to declare one.');
+      log.warn('No `git_strategy:` block in .agents/project.yaml: verify reads it as an inherited `evidence` policy on main (the push-policy Critical Rule), so drift only warns. Run the git-flow-master Strategy Setup to declare one.');
     }
     gs = read.gs ?? readStrategy();
   }
@@ -1930,25 +2335,7 @@ function main(): void {
       process.exit(apply(gs, readSlug(), argv.includes('--yes'), argv.includes('--allow-loosening'), argv.includes('--narrow-refs')));
       break;
     case 'plan': {
-      // `plan` makes no host calls, so it cannot know which unmanaged rules
-      // exist; it shows only what the strategy itself implies.
-      const eff = effectiveForApply(gs);
-      const rules = buildRules(eff, hasCodeowners(), [], requiredCheckContexts(readEvidence()), null);
-      console.log(JSON.stringify({
-        strategy: gs.strategy,
-        branches: protectedBranches(gs),
-        codeowners: hasCodeowners(),
-        policy: { direct_push_to_protected: directPushPolicy(gs), merge_mode: mergeMode(eff) },
-        ruleset_refs: {
-          send: planRefInclude(protectedBranches(gs), [], false).include,
-          also_kept: 'every ref the host ruleset already covers (apply keeps them; plan reads no host)',
-          dropped: 'none (apply drops a host ref only with --narrow-refs --allow-loosening)',
-        },
-        rules,
-        repo_settings: repoSettingsPatch(eff, rules),
-        actions_settings: actionsSettingsPatch(eff) ?? {},
-        integration_id: 'resolved by apply from the latest edd/evidence check run',
-      }, null, 2));
+      console.log(planReport(gs, readEvidence(), hasCodeowners()));
       process.exit(0);
       break;
     }
@@ -1957,8 +2344,62 @@ function main(): void {
   }
 }
 
+// `plan` makes no host calls, so it cannot know which unmanaged rules exist;
+// it shows only what the strategy itself implies.
+export function planReport(gs: GitStrategy, evidence: EvidenceContract | null, codeowners: boolean): string {
+  if (branchPolicyDeclared(gs)) { return groupedPlanReport(gs, evidence, codeowners); }
+  const eff = effectiveForApply(gs);
+  const rules = buildRules(eff, codeowners, [], requiredCheckContexts(evidence), null);
+  return JSON.stringify({
+    strategy: gs.strategy,
+    branches: protectedBranches(gs),
+    codeowners,
+    policy: { direct_push_to_protected: directPushPolicy(gs), merge_mode: mergeMode(eff) },
+    ruleset_refs: {
+      send: planRefInclude(protectedBranches(gs), [], false).include,
+      also_kept: 'every ref the host ruleset already covers (apply keeps them; plan reads no host)',
+      dropped: 'none (apply drops a host ref only with --narrow-refs --allow-loosening)',
+    },
+    rules,
+    repo_settings: repoSettingsPatch(eff, rules),
+    actions_settings: actionsSettingsPatch(eff) ?? {},
+    integration_id: 'resolved by apply from the latest edd/evidence check run',
+  }, null, 2);
+}
+
+function groupedPlanReport(gs: GitStrategy, evidence: EvidenceContract | null, codeowners: boolean): string {
+  const groups = policyGroups(gs);
+  const contexts = requiredCheckContexts(evidence);
+  const blocks = groups.map((g) => {
+    const eff = effectiveForApply(g.gs);
+    const rules = buildRules(eff, codeowners, [], contexts, null);
+    return { g, eff, rules };
+  });
+  return JSON.stringify({
+    strategy: gs.strategy,
+    branches: protectedBranches(gs),
+    codeowners,
+    groups: blocks.map(({ g, eff, rules }) => ({
+      ruleset: g.name,
+      branches: g.branches,
+      policy: { direct_push_to_protected: directPushPolicy(g.gs), merge_mode: mergeMode(eff), approvals: expectedApprovals(eff) },
+      ruleset_refs: {
+        send: planRefInclude(g.branches, [], false).include,
+        also_kept: 'every ref the host ruleset already covers that no protected branch names (apply keeps them; plan reads no host)',
+        moved: 'a ref of a protected branch another group holds leaves this ruleset; when that makes the branch lighter it is a loosening and needs --narrow-refs --allow-loosening',
+      },
+      rules,
+    })),
+    repo_settings: Object.assign({}, ...blocks.map(b => repoSettingsPatch(b.eff, b.rules))) as RepoSettingsPatch,
+    actions_settings: blocks.map(b => actionsSettingsPatch(b.eff)).find(p => p !== null) ?? {},
+    integration_id: 'resolved by apply from the latest edd/evidence check run',
+    stale_rulesets: 'a ruleset named "EDD ..." that no group above names stays on the host: apply lists it and never deletes it',
+    loosening: mapLoosening(gs).map(mapLooseningLine),
+  }, null, 2);
+}
+
 // Guarded so the pure helpers above can be imported by a test without running
-// the CLI. Same convention as scripts/tests-map.ts and scripts/sync-jira-issues.ts.
+// the CLI. Same convention as scripts/sync-jira-issues.ts.
 if (import.meta.main) {
   main();
 }

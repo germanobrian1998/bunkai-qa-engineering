@@ -17,7 +17,7 @@ Two policy keys decide who lets a change land: `git_strategy.policy.direct_push_
 | `human-approves` | the same call. Where the host requires the checks and an approval of the last push, GitHub merges after a person approves. Anywhere else `verify --merge` lets the agent merge only after it reads a person's approval of the head commit being merged; an approval of an older commit does not count |
 | `manual` | the agent stops after opening the PR and a person merges, whatever the host requires |
 
-`verify --merge` reads `merge_mode` and the contract from `origin/<base>`, never from the PR branch or the working tree, so a change cannot choose its own merge mode. When `origin/<base>` has no readable `.agents/project.yaml`, it exits 1.
+`verify --merge` reads the `merge_mode` of `<base>` and the contract from the default branch, where the evidence verifier reads the contract (`origin/HEAD`, else `origin/<production>`, else `origin/<base>`), never from the PR branch, the base's own copy or the working tree, so a change cannot choose its own merge mode. When that ref has no readable `.agents/project.yaml`, it exits 1.
 
 The method is a merge commit unless `git_strategy.decisions.feature_merge` declares another. A squash folds the evidence commit into a message body: the signature and the binding to the diff are lost.
 
@@ -82,6 +82,30 @@ branch -> commits -> agentic run -> attest -> push branch -> gh pr create
 | each ticket PR | the integration trunk | its own static CI and its own attest | `--auto` only when the trunk carries a ruleset with the required checks; otherwise the author merges after green |
 | final PR | the protected branch | static CI on the trunk tip plus a fresh attest at the tip, at the highest depth of the children; the children's evidence commits stay in the range | the protected branch's `merge_mode`, with a merge commit |
 | stacked PRs straight to the protected branch | the protected branch, each | each its own attest | in order; open the next one only after the previous one merged |
+
+## Flow 4: promotion (merge_mode auto)
+
+For a protected branch whose `git_strategy.branch_policy.<b>.feeds` names another protected branch. One hop per run: `bun run edd promote <source> <target>`, from the close-out of a merge into `<source>`.
+
+```
+git fetch -> contract from the default branch (refused when the contract does not protect it)
+  -> no branch_policy map: exit 2 | promote_method ff-only, or merge_mode of <target> human-approves or manual: exit 3 (package 8b), nothing done
+  -> candidate C := origin/<source> | already on <target>: nothing to promote, exit 0
+  -> edd verify --promote on C --refused--> blocked, no PR, exit 1
+  -> risk tier (evidence.promote) -> pause read -> open or update the one PR <source> -> <target> (body: C, tier, required checks, evidence per hop)
+  -> wait for the required checks on C (bounded) --failed, timed out, head moved--> blocked, exit 1
+  -> pause read -> origin/<target> unchanged -> git:policy verify --merge <target> --head C --exit 1--> blocked
+  -> gh pr merge --merge --match-head-commit C -> read back (merge commit on <target>, second parent C, tree of C) -> release notice -> exit 0
+```
+
+| Step | Rule |
+|---|---|
+| required checks | `edd/evidence`, every static check whose `where` includes `ci`, and the tier's pertinent and regression checks, each by its id as a GitHub Actions check run on C; the latest run of each name counts. A run on another commit never counts |
+| blocked | a refused range, a failed check, a check not green within `--timeout` (30 minutes), a moved head or target, or `verify --merge` exit 1 blocks this candidate. It never asks a person for an approval: fix forward on `<source>`, which makes the next candidate, or run the command again |
+| newer candidate | the same PR: its body is re-rendered for the new C and the wait starts over on C |
+| release notice | first line `Automatic EDD notice: release`; with no notify channel it is a comment on the promotion PR; posted once per merge commit (a marker in the comment) |
+| resume | state in `.session/edd/promote/<source>--<target>.json`; a run after a host error finds the open PR (no second one), and after a merge that landed it reads the merge back and posts the missing notice once. A blocked candidate that reached `<target>` some other way is reported (exit 1, no notice) until a newer candidate replaces it |
+| pause | read before opening and before merging; the `edd:incident` issue read is package 10 |
 
 ## When a PR changes under you
 
