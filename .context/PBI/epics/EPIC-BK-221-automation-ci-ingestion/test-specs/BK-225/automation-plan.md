@@ -1,7 +1,7 @@
 # Test Automation Plan: BK-225
 
 > Ticket: BK-225 — TMS-Run Reporting | Filter runs by manual or automated execution mode
-> Type: e2e (5 TCs, two of them hybrid UI + API) + integration (2 TCs)
+> Type: e2e (5 TCs, two of them hybrid UI + API) + integration (3 TCs, BK-2776 added after review)
 > Sprint: n/a (regression automation of a QA-tested Story)
 > Created: 2026-11-21
 > Status: approved, revised 2026-11-21 for frozen fixtures (ADR-1029); implemented
@@ -9,7 +9,7 @@
 
 ## 1. Ticket Summary
 
-- What to test: the seven signed Candidates BK-1963, BK-1967, BK-1974, BK-1975, BK-1982, BK-1983, BK-1992 (spec.md).
+- What to test: the seven signed Candidates BK-1963, BK-1967, BK-1974, BK-1975, BK-1982, BK-1983, BK-1992 (spec.md), plus BK-2776 (TC33), the 401 TC that closed the coverage gap recorded in section 10.
 - Acceptance criteria covered: AC2 / 2.1, 2.2, 2.5; AC3 / 3.1 to 3.4, 3.7; AC4 / 4.4; Business Rule V.2; charter and BK-1990 (BK-1983); BK-1991 (BK-1992).
 - Endpoint under test: `GET /api/v1/projects/{id}/runs/report` (Bearer `atc:read` or cookie). Response `RunReportPage`: `items[]` (`id`, `executor_mode`, `status`, `started_at`, ...), `totals {passed, failed, manual, automated}`, `scope {has_runs, has_automated}`, `next_cursor`. Query: `date_from`, `date_to` (YYYY-MM-DD, real calendar dates), `module_id`, `status` (repeatable: passed, failed, aborted; never running), `executor` (repeatable: human, agent, ci), `limit` (1..50), `cursor`. No `mode` parameter exists. Errors: 400 bad cursor or non-UUID project, 403 missing scope, 404 missing/foreign project, 422 validation.
 - Screen under test: `/projects/{projectSlug}/runs` (client view `ProjectRunsReportView`).
@@ -84,6 +84,7 @@ Locators inline in the ATC; promote to a `private readonly` arrow function only 
 | BK-1982 | `RunsApi` (API) | `readReportWithScopedToken(args: { projectId, hasAtcRead })` | Call with the current Bearer; 403 `forbidden` (`missing_capability`) without scope, 200 with the full shape when granted |
 | BK-1983 | `RunsApi` (API) | `probeReportParameters(args: { projectId, query, expected })` | Call with an abusive query; assert the exact status and error envelope or the 200 shape |
 | BK-1992 | `RunsReportPage` (UI) | `openEmptyProjectUnderMode(args: { slug, workspaceId, mode })` | Open a never-run project, apply Mode (none, Automated, Manual); assert the first-use state, no other empty state, Mode group state |
+| BK-2776 | `RunsApi` (API) | `refuseReportWithoutValidCredential(args: { projectId, expectedMessage })` | Call the report with no credential or an invalid Bearer; assert 401 `unauthorized` with the exact message and no `items`, `totals`, `scope` or `next_cursor` (atc/BK-2776-refuse-report-without-credential.md) |
 
 Convention note: BK-1974, BK-1975, BK-1982 and BK-1983 have one TC but, in the first three, partitions with different statuses. The playbook says one parameterized ATC per partition. The manifest forbids two methods with one ID, so each is one method with a literal-discriminated argument (the BK-1665 pattern). Open question O1 asks whether to split these TCs in the TMS instead.
 
@@ -154,6 +155,16 @@ Preconditions: the main fixture (read-only, 61 finished runs plus 3 aborted), PA
 ATCs called: `runs.probeReportParameters` per row.
 Test-level assertions: the repeated-executor row compares item ids with a second call `executor=agent` through the `getReport` helper; the `mode` row compares to the unfiltered literal counts.
 Teardown: revoke the PAT.
+
+### File: tests/integration/runs/report/refuseUnauthenticatedReport.test.ts
+Fixture: `playwright` (anonymous API context from `RunFixtureSteps.openAnonymousApi`)
+
+#### Scenario 1..2: refusal without a valid credential (BK-2776)
+Test: "BK-2776: should answer 401 unauthorized and return no run data when the runs report is called <credential>" (loop: without any credential, with an invalid PAT)
+Preconditions: the main fixture project, discovered through the Owner session (its id makes a leak visible as real run data).
+ATCs called: `runs.refuseReportWithoutValidCredential` per row; the invalid-PAT row sets a well-formed, never-issued Bearer from `DataFactory.createInvalidToken()`.
+Test-level assertions: none beyond the ATC. Expected messages are literals: `Authentication required.` and `Invalid token.`
+Teardown: `steps.teardown()` disposes the anonymous context; no PAT is minted.
 
 ### File: tests/e2e/runs/report/filterRunsByMode.test.ts
 Fixture: `{ test }`
@@ -248,7 +259,7 @@ Test-level assertions: all four chips read 0; the Member's `getReport` returns `
 
 Accepted with reasons:
 - Multi-outcome ATCs (BK-1974, BK-1982, BK-1983) stay single methods with a literal-discriminated argument: the manifest allows one `@atc` per TC key, and splitting the TCs in the TMS is open question O1.
-- 401 coverage gap: no signed TC asks for an unauthenticated read of the report. Routed to `/test-documentation` as a new TC candidate; no ATC is added here.
+- 401 coverage gap: no signed TC asks for an unauthenticated read of the report. Routed to `/test-documentation` as a new TC candidate; no ATC is added here. Closed later by BK-2776 (TC33): ATC `refuseReportWithoutValidCredential` and `tests/integration/runs/report/refuseUnauthenticatedReport.test.ts`, merged to `main` in PR #20, AUTOMATED on 2026-11-30 after the nightly regression passed both rows.
 
 Round 2 outcomes:
 - BK-1974 spans `isolateProjectRuns` (UI, 200 partition) and `tests/integration/runs/report/isolateProjectRunsApi.test.ts` (API, 404 partition); both call `readReportIsolatedToProject`, whose 200 branch now asserts `has_automated` from the recipe (`expected.automated > 0`). The `RunReportPage` scope has no `has_manual` field.
