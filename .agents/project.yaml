@@ -320,6 +320,8 @@ updater:
     - .env.example
     - scripts/lint-vars.ts
     - scripts/lint-vars.test.ts
+    - .agents/instructions/agent-harnesses.md
+    - docs/core/fundamentos/harness.html
   # Upstream deny rules this project does NOT want appended to `.claude/settings.json`.
   # `bun run up` appends every upstream `permissions.deny` entry the project lacks (after a
   # backup; nothing removed or reordered); an entry listed here, by its exact text, is left
