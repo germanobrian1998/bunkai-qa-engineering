@@ -147,7 +147,7 @@ export interface RepoSettingsPatch {
 
 export interface MigrationTarget { direct_push_to_protected: string, merge_mode: string }
 
-export interface YamlEdit { path: string[], value: string, create?: boolean }
+export interface YamlEdit { path: string[], value: string, create?: boolean, refreshComment?: (comment: string) => string }
 
 export interface ActionsWorkflowPermissions {
   default_workflow_permissions?: string
@@ -843,14 +843,15 @@ function findKeyLine(lines: string[], block: { start: number, end: number, inden
   return -1;
 }
 
-function setScalar(line: string, value: string): string {
+function setScalar(line: string, value: string, refresh?: (comment: string) => string): string {
   const cr = line.endsWith('\r') ? '\r' : '';
   const body = cr ? line.slice(0, -1) : line;
   const colon = body.indexOf(':');
   if (colon === -1) { throw new Error(`cannot read the value of: ${body.trim()}`); }
   const rest = body.slice(colon + 1);
   const hash = rest.search(/\s#/);
-  const comment = hash === -1 ? '' : rest.slice(rest.slice(0, hash).trimEnd().length);
+  const found = hash === -1 ? '' : rest.slice(rest.slice(0, hash).trimEnd().length);
+  const comment = refresh && found ? refresh(found) : found;
   const lead = /^\s*/.exec(rest)?.[0] || ' ';
   return `${body.slice(0, colon + 1)}${lead}${value}${comment}${cr}`;
 }
@@ -909,6 +910,46 @@ function readPath(obj: unknown, path: string[]): unknown {
   return node;
 }
 
+const PRINT_WIDTH = 100;
+
+function flowEntries(value: string): { open: string, close: string, entries: string[] } | null {
+  const open = value[0] ?? '';
+  const close = open === '{' ? '}' : open === '[' ? ']' : null;
+  if (close === null || !value.endsWith(close)) { return null; }
+  const entries: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let start = 1;
+  for (let i = 1; i < value.length - 1; i++) {
+    const c = value[i];
+    if (quote !== null) {
+      if (quote === '"' && c === '\\') { i++; }
+      else if (c === quote) { quote = null; }
+      continue;
+    }
+    if (c === '\'' || c === '"') { quote = c; }
+    else if (c === '{' || c === '[') { depth++; }
+    else if (c === '}' || c === ']') { depth--; }
+    else if (c === ',' && depth === 0) {
+      entries.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  entries.push(value.slice(start, -1).trim());
+  return { open, close, entries: entries.filter(Boolean) };
+}
+
+function valueLines(indent: number, head: string, value: string, eol: string): string[] {
+  const pad = (n: number): string => ' '.repeat(n);
+  const one = `${pad(indent)}${head} ${value}`;
+  const flow = flowEntries(value);
+  if (one.length <= PRINT_WIDTH || flow === null || flow.entries.length === 0) { return [`${one}${eol}`]; }
+  const inner = flow.entries.map(en => `${pad(indent + 4)}${en},${eol}`);
+  if (head === '-') { return [`${pad(indent)}- ${flow.open}${eol}`, ...inner, `${pad(indent + 2)}${flow.close}${eol}`]; }
+  if (indent + 2 + value.length <= PRINT_WIDTH) { return [`${pad(indent)}${head}${eol}`, `${pad(indent + 2)}${value}${eol}`]; }
+  return [`${pad(indent)}${head}${eol}`, `${pad(indent + 2)}${flow.open}${eol}`, ...inner, `${pad(indent + 2)}${flow.close}${eol}`];
+}
+
 export function spliceKeys(text: string, edits: YamlEdit[]): string {
   const lines = text.split('\n');
   for (const e of edits) {
@@ -922,10 +963,11 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
     for (let i = 0; i < rest.length; i++) {
       const key = rest[i] ?? '';
       const last = i === rest.length - 1;
-      const line = (indent: number, eol: string): string => `${' '.repeat(indent)}${key}:${last ? ` ${e.value}` : ''}${eol}`;
+      const line = (indent: number, eol: string): string[] => (last ? valueLines(indent, `${key}:`, e.value, eol) : [`${' '.repeat(indent)}${key}:${eol}`]);
       if (fresh !== -1) {
-        lines.splice(at + 1, 0, line(fresh, (lines[at] ?? '').endsWith('\r') ? '\r' : ''));
-        at += 1;
+        const added = line(fresh, (lines[at] ?? '').endsWith('\r') ? '\r' : '');
+        lines.splice(at + 1, 0, ...added);
+        at += added.length;
         fresh = last ? -1 : fresh + step;
         inserted = inserted || last;
         continue;
@@ -941,7 +983,7 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
       let end = block.end;
       while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
       const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
-      lines.splice(end, 0, line(block.indent, eol));
+      lines.splice(end, 0, ...line(block.indent, eol));
       if (last) { inserted = true; }
       else {
         step = Math.max(1, block.indent - indentOf(lines[at] ?? ''));
@@ -950,8 +992,19 @@ export function spliceKeys(text: string, edits: YamlEdit[]): string {
       }
     }
     if (!inserted) {
-      if (childBlock(lines, at) !== null) { throw new Error(`${e.path.join('.')} is a block, not a scalar line`); }
-      lines[at] = setScalar(lines[at] ?? '', e.value);
+      const block = childBlock(lines, at);
+      if (block !== null) {
+        const first = lines.slice(block.start, block.end).find(isYamlContent)?.trimStart() ?? '';
+        if (!/^(?:- |-$|\[|\{)/.test(first)) { throw new Error(`${e.path.join('.')} is a block, not a scalar line`); }
+        let end = block.end;
+        while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
+        lines.splice(block.start, end - block.start);
+      }
+      const was = lines[at] ?? '';
+      const eol = was.endsWith('\r') ? '\r' : '';
+      const set = setScalar(was, e.value, e.refreshComment);
+      const commented = /\s#/.test(set.slice(set.indexOf(e.value) + e.value.length));
+      lines.splice(at, 1, ...(set.length - eol.length <= PRINT_WIDTH || commented ? [set] : valueLines(indentOf(was), `${e.path[e.path.length - 1]}:`, e.value, eol)));
     }
   }
   const out = lines.join('\n');
@@ -996,7 +1049,7 @@ export function spliceListItems(text: string, path: string[], items: string[]): 
     while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
     const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
     const step = Math.max(1, block.indent - indentOf(lines[at] ?? ''));
-    lines.splice(end, 0, `${' '.repeat(block.indent)}${key}:${eol}`, ...items.map(it => `${' '.repeat(block.indent + step)}- ${it}${eol}`));
+    lines.splice(end, 0, `${' '.repeat(block.indent)}${key}:${eol}`, ...items.flatMap(it => valueLines(block.indent + step, '-', it, eol)));
     created = true;
   }
   if (!created) {
@@ -1008,7 +1061,7 @@ export function spliceListItems(text: string, path: string[], items: string[]): 
     let end = block.end;
     while (end > block.start && !isYamlContent(lines[end - 1] ?? '')) { end--; }
     const eol = (lines[end - 1] ?? '').endsWith('\r') ? '\r' : '';
-    lines.splice(end, 0, ...items.map(it => `${' '.repeat(block.indent)}- ${it}${eol}`));
+    lines.splice(end, 0, ...items.flatMap(it => valueLines(block.indent, '-', it, eol)));
   }
   const out = lines.join('\n');
   const before = parseYaml(text) as unknown;
@@ -2083,25 +2136,35 @@ function verifyMerge(base: string, head: string | null): number {
 export function lineDiff(before: string, after: string): string[] {
   const a = before.split('\n');
   const b = after.split('\n');
-  const out: string[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (a[i] === b[j]) {
-      i++;
-      j++;
-    }
-    else if (j + 1 < b.length && b[j + 1] === a[i]) {
-      out.push(pc.green(`+ ${b[j]}`));
-      j++;
-    }
-    else {
-      if (i < a.length) { out.push(pc.red(`- ${a[i]}`)); }
-      if (j < b.length) { out.push(pc.green(`+ ${b[j]}`)); }
-      i++;
-      j++;
+  const n = a.length;
+  const m = b.length;
+  const common = new Int32Array((n + 1) * (m + 1));
+  const at = (i: number, j: number): number => common[i * (m + 1) + j] ?? 0;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      common[i * (m + 1) + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
+  const out: string[] = [];
+  const removed: string[] = [];
+  const added: string[] = [];
+  const flush = (): void => {
+    out.push(...removed.map(l => pc.red(`- ${l}`)), ...added.map(l => pc.green(`+ ${l}`)));
+    removed.length = 0;
+    added.length = 0;
+  };
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      flush();
+      i++;
+      j++;
+    }
+    else if (j < m && (i === n || at(i, j + 1) >= at(i + 1, j))) { added.push(b[j] ?? ''); j++; }
+    else { removed.push(a[i] ?? ''); i++; }
+  }
+  flush();
   return out;
 }
 
@@ -2255,6 +2318,8 @@ FLAGS
   --strategy <slug>   (setup) answer the strategy question
   --push <value>      (setup) answer the push question: forbidden | confirm | allowed | evidence
   --merge <mode>      (setup) answer the merge question: auto | human-approves | manual
+  --integration <b>   (setup) name the integration branch (written to branches.integration and protected;
+                      the continuous preset keys branch_policy by it); refused on a strategy with none
   --codeowner <who>   (setup) CODEOWNERS owner of the gate paths under human-approves
   --feature-merge <m> (setup) merge method: merge-commit (default while undecided) | squash | rebase-merge
   --plan-only         (setup) plan and preflight only: no GitHub write can happen

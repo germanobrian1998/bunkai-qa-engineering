@@ -162,7 +162,7 @@ export interface Choice { value: string, label: string, day: string, rec?: boole
 
 export interface SetupQuestion { id: 'preset' | 'strategy' | 'push' | 'merge', title: string, choices: Choice[], default: string, collaborators?: number | null, note?: string }
 
-export interface SetupAnswers { strategy: string, push: string, merge: string, featureMerge?: string, preset?: string }
+export interface SetupAnswers { strategy: string, push: string, merge: string, featureMerge?: string, preset?: string, integration?: string }
 
 export const FEATURE_MERGES = ['merge-commit', 'squash', 'rebase-merge'];
 
@@ -178,6 +178,7 @@ export interface SetupFlags {
   codeowner?: string
   featureMerge?: string
   preset?: string
+  integration?: string
   planOnly: boolean
   writePolicy: boolean
   questionsJson?: boolean
@@ -306,7 +307,8 @@ export function starterPromote(doc: unknown): PresetStarter {
   if (block.promote !== undefined && block.promote !== null) { return { edits: [], items: [], note: null }; }
   const have = new Set((Array.isArray(block.agentic) ? block.agentic : []).map(a => (a as { id?: unknown } | null)?.id));
   const unit = (Array.isArray(block.static) ? block.static : []).find(c => (c as { id?: unknown } | null)?.id === 'unit') as { cmd?: unknown } | undefined;
-  const cmd = typeof unit?.cmd === 'string' && unit.cmd.trim().length > 0 ? `, cmd: ${JSON.stringify(unit.cmd)}` : '';
+  const quoted = (s: string): string => (s.includes('\'') && !s.includes('"') ? JSON.stringify(s) : `'${s.replaceAll('\'', '\'\'')}'`);
+  const cmd = typeof unit?.cmd === 'string' && unit.cmd.trim().length > 0 ? `, cmd: ${quoted(unit.cmd)}` : '';
   const items = [
     ['promote-regression', `{ id: promote-regression, kind: test-run, tool: bun, envs: [staging], min_depth: deep, stage: [promote]${cmd} }`],
     ['promote-smoke', '{ id: promote-smoke, kind: smoke, envs: [production], min_depth: light, stage: [post-deploy] }'],
@@ -346,7 +348,7 @@ function contractProblem(text: string, deps: SetupDeps): string | null {
 
 export function parseSetupFlags(argv: string[]): SetupFlags | { error: string } {
   const flags: SetupFlags = { planOnly: false, writePolicy: false };
-  const valued = { '--strategy': 'strategy', '--push': 'push', '--merge': 'merge', '--codeowner': 'codeowner', '--feature-merge': 'featureMerge', '--preset': 'preset' } as const;
+  const valued = { '--strategy': 'strategy', '--push': 'push', '--merge': 'merge', '--codeowner': 'codeowner', '--feature-merge': 'featureMerge', '--preset': 'preset', '--integration': 'integration' } as const;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
     if (arg === '--plan-only') { flags.planOnly = true; }
@@ -372,6 +374,9 @@ export function parseSetupFlags(argv: string[]): SetupFlags | { error: string } 
   if (flags.featureMerge !== undefined && !FEATURE_MERGES.includes(flags.featureMerge)) {
     return { error: `--feature-merge must be one of ${FEATURE_MERGES.join(', ')}` };
   }
+  if (flags.integration !== undefined && !isBranchName(flags.integration)) {
+    return { error: `--integration ${flags.integration} is not a branch name git accepts` };
+  }
   if (flags.codeowner !== undefined && normalizeOwner(flags.codeowner) === null) {
     return { error: '--codeowner must be a GitHub login, @org/team or an email' };
   }
@@ -383,6 +388,27 @@ export function parseSetupFlags(argv: string[]): SetupFlags | { error: string } 
   return flags;
 }
 
+function isBranchName(name: string): boolean {
+  return name !== 'HEAD' && /^[\w./-]+$/.test(name)
+    && !/^[-/.]|[/.]$|\.\.|\/\/|\/\.|\.lock$|\.lock\//.test(name);
+}
+
+const NO_INTEGRATION = new Set(['solo-main', 'github-flow', 'trunk-based']);
+
+export function integrationProblem(gs: GitStrategy, a: SetupAnswers): string | null {
+  if (a.integration === undefined) { return null; }
+  if (NO_INTEGRATION.has(a.strategy)) { return `--integration: strategy ${a.strategy} has no integration branch; choose a strategy that has one, or drop --integration.`; }
+  const production = withAnswers(gs, { ...a, integration: undefined }).branches.production;
+  if (a.integration === production) { return `--integration ${a.integration} is the production branch; name a different branch.`; }
+  const old = gs.branches?.integration ?? null;
+  const map = (gs as GitStrategy & { branch_policy?: unknown }).branch_policy;
+  if (old !== null && old !== a.integration && map !== null && typeof map === 'object') {
+    const named = Object.entries(map as Record<string, unknown>).some(([b, entry]) => b === old || (entry as { feeds?: unknown } | null)?.feeds === old);
+    if (named) { return `--integration ${a.integration}: git_strategy.branch_policy still names ${old}; rename it to ${a.integration} there (keys and feeds), then re-run.`; }
+  }
+  return null;
+}
+
 export function normalizeOwner(raw: string): string | null {
   const v = raw.trim();
   if (/^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/.test(v)) { return v; }
@@ -391,7 +417,7 @@ export function normalizeOwner(raw: string): string | null {
 }
 
 export function withAnswers(gs: GitStrategy, a: SetupAnswers): GitStrategy {
-  const integration = gs.branches?.integration ?? INTEGRATION_DEFAULT[a.strategy] ?? null;
+  const integration = a.integration ?? gs.branches?.integration ?? INTEGRATION_DEFAULT[a.strategy] ?? null;
   const ephemeral = gs.branches?.ephemeral_pattern ?? LOCAL_EPHEMERAL.get(a.strategy) ?? null;
   const reviews = gs.policy?.require_pr_reviews ?? null;
   const declaredProd = gs.branches?.production ?? null;
@@ -427,17 +453,33 @@ function sameList(a: unknown, b: string[]): boolean {
   return Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
+const SHIPPED_NOTES = [
+  'DEFAULT, not a decision',
+  'The template ships `evidence`: meta.strategy_source is `inherited`',
+  'Ships `confirm` because meta.strategy_source is `inherited`',
+];
+const SHIPPED_NOTE = new RegExp(SHIPPED_NOTES.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
+
+function refreshShippedNote(comment: string): string {
+  if (!SHIPPED_NOTE.test(comment)) { return comment; }
+  const choices = /One of: [^.]*/.exec(comment)?.[0] ?? /^\s*#\s?([^.]*\|[^.]*)/.exec(comment)?.[1];
+  return choices ? ` # ${choices.trim()}` : '';
+}
+
 export function setupEdits(gs: GitStrategy, a: SetupAnswers): YamlEdit[] {
   const next = withAnswers(gs, a);
   const edits: YamlEdit[] = [];
   const at = (path: string[], value: string): void => { edits.push({ path: ['git_strategy', ...path], value }); };
-  if (gs.strategy !== next.strategy) { at(['strategy'], next.strategy); }
+  const becomesChosen = gs.meta?.strategy_source !== 'chosen';
+  if (gs.strategy !== next.strategy || becomesChosen) { edits.push({ path: ['git_strategy', 'strategy'], value: next.strategy, refreshComment: refreshShippedNote }); }
   if ((gs.branches?.production ?? null) !== next.branches.production) { at(['branches', 'production'], String(next.branches.production)); }
   if (gs.decisions && typeof gs.decisions === 'object' && gs.decisions.feature_merge !== next.decisions.feature_merge) { at(['decisions', 'feature_merge'], next.decisions.feature_merge); }
   if ((gs.branches?.integration ?? null) !== next.branches.integration) { at(['branches', 'integration'], String(next.branches.integration)); }
   if ((gs.branches?.ephemeral_pattern ?? null) !== next.branches.ephemeral_pattern) { at(['branches', 'ephemeral_pattern'], JSON.stringify(next.branches.ephemeral_pattern)); }
   if (!sameList(gs.protected, next.protected)) { at(['protected'], `[${next.protected.join(', ')}]`); }
-  if (gs.policy?.direct_push_to_protected !== a.push) { at(['policy', 'direct_push_to_protected'], a.push); }
+  if (gs.policy?.direct_push_to_protected !== a.push || (becomesChosen && typeof gs.policy?.direct_push_to_protected === 'string')) {
+    edits.push({ path: ['git_strategy', 'policy', 'direct_push_to_protected'], value: a.push, refreshComment: refreshShippedNote });
+  }
   if (gs.policy?.merge_mode !== a.merge) { at(['policy', 'merge_mode'], a.merge); }
   if ((gs.policy?.require_pr_reviews ?? null) !== next.policy.require_pr_reviews) { at(['policy', 'require_pr_reviews'], String(next.policy.require_pr_reviews)); }
   if (gs.meta?.strategy_source !== 'chosen') { at(['meta', 'strategy_source'], 'chosen'); }
@@ -839,7 +881,13 @@ export async function runSetup(deps: SetupDeps, flags: SetupFlags): Promise<numb
     merge: shaped ? shaped.merge : await answer(deps, questions[2], flags.merge),
     ...(flags.featureMerge ? { featureMerge: flags.featureMerge } : {}),
     ...(preset ? { preset } : {}),
+    ...(flags.integration ? { integration: flags.integration } : {}),
   };
+  const badIntegration = integrationProblem(gs, answers);
+  if (badIntegration !== null) {
+    p(badIntegration);
+    return 1;
+  }
   if (preset && presetShape(gs, strategy).length === 1) {
     if (!deps.gateReady) {
       p('Continuous on one branch pushes on evidence, which needs the evidence gate (scripts/edd.ts and the edd package.json script); this repository does not have it.');

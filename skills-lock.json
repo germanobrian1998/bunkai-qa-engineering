@@ -1,40 +1,40 @@
 {
-  "version": 2,
   "skills": {
     "diagram-design": {
-      "source": "cathrynlavery/diagram-design",
-      "sourceType": "github",
+      "commit": "8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6",
+      "computedHash": "45fd5074301f4caaf500049f00da7e6e5fa7cdacda106e823ada264b7c44f3a5",
       "skillPath": "skills/diagram-design/SKILL.md",
-      "computedHash": "5775ef325f0a35a795bdcef7b453518f8313e41b7d1947c4cd5a9be055be19a9",
-      "commit": "8007a1d6b5c758f6c7eeb41e2aa0950e969bc0f9"
+      "source": "cathrynlavery/diagram-design",
+      "sourceType": "github"
     },
     "playwright-best-practices": {
-      "source": "currents-dev/playwright-best-practices-skill",
-      "sourceType": "github",
-      "skillPath": "playwright-best-practices/SKILL.md",
+      "commit": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
       "computedHash": "111e9d3e9d63dea34814120fb6583c0b28ee45371662801d8e8d8bdf4b05dcb0",
-      "commit": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf"
+      "skillPath": "playwright-best-practices/SKILL.md",
+      "source": "currents-dev/playwright-best-practices-skill",
+      "sourceType": "github"
     },
     "playwright-cli": {
-      "source": "microsoft/playwright-cli",
-      "sourceType": "github",
-      "skillPath": "skills/playwright-cli/SKILL.md",
+      "commit": "c872a33cec77fa03c28fa7c6d1ad99d15d04ce42",
       "computedHash": "54c3f1e47b2566ecc3a2c1515823f77f4609edfe8029351924311dafc0d2ba66",
-      "commit": "c872a33cec77fa03c28fa7c6d1ad99d15d04ce42"
+      "skillPath": "skills/playwright-cli/SKILL.md",
+      "source": "microsoft/playwright-cli",
+      "sourceType": "github"
     },
     "resend-cli": {
-      "source": "resend/resend-skills",
-      "sourceType": "github",
-      "skillPath": "skills/resend-cli/SKILL.md",
+      "commit": "063246e39987faebc2608f968ca13a02d994a0d4",
       "computedHash": "7bb3b05bb2144a4e73819ec96b7176a8917e2fcbda79cd3abbb11f41b4afaf51",
-      "commit": "063246e39987faebc2608f968ca13a02d994a0d4"
+      "skillPath": "skills/resend-cli/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
     },
     "skill-creator": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
-      "skillPath": "skills/skill-creator/SKILL.md",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
       "computedHash": "2d7f889e6ae93c6c27d699856942c336b5b8644537496987d5571043d059b1dc",
-      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba"
+      "skillPath": "skills/skill-creator/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

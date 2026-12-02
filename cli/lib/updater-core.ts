@@ -1432,7 +1432,7 @@ export function splitByLastApply(
  */
 export function upstreamBlobHistory(templateDir: string, range: string, pathspecs: readonly string[]): Map<string, Set<string>> | null {
   if (pathspecs.length === 0) { return new Map(); }
-  const r = spawnSync('git', ['-C', templateDir, 'log', '--format=', '--raw', '--no-abbrev', '--no-renames', range, '--', ...pathspecs], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', templateDir, '--literal-pathspecs', 'log', '--format=', '--raw', '--no-abbrev', '--no-renames', range, '--', ...pathspecs], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' });
   if (r.status !== 0) { return null; }
   const history = new Map<string, Set<string>>();
   for (const line of r.stdout.split('\n')) {
@@ -2732,10 +2732,34 @@ function protectedTestSibling(filePath: string): string | null {
   return `${match[1]}.test.${match[2]}`;
 }
 
+/** The repo-relative files a code file names in its relative imports, each with the extensions an import may leave out. */
+function relativeImports(repoRoot: string, rel: string): string[] {
+  if (!/\.[cm]?[jt]sx?$/.test(rel)) { return []; }
+  let text: string;
+  try { text = fs.readFileSync(path.join(repoRoot, rel), 'utf8'); }
+  catch { return []; }
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b(?:from|import|require)\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1] ?? ''));
+    out.push(base, `${base}.ts`, `${base}.js`, `${base}/index.ts`, base.replace(/\.([cm]?)js(x?)$/, '.$1ts$2'));
+  }
+  return out;
+}
+
 /** Whether the clone holds commit `rev` (a shallow fallback clone may not). */
 function cloneHasCommit(templateDir: string, rev: string): boolean {
   if (!/^[0-9a-f]{7,64}$/i.test(rev)) { return false; }
   return spawnSync('git', ['-C', templateDir, 'cat-file', '-e', `${rev}^{commit}`], { stdio: 'ignore' }).status === 0;
+}
+
+/** Whether `local` is byte-equal to a version of `rel` anywhere in the clone's history (none in a shallow clone). */
+function inUpstreamHistory(templateDir: string, rel: string, local: Buffer): boolean {
+  const log = spawnSync('git', ['-C', templateDir, '--literal-pathspecs', 'log', '--all', '--no-renames', '--raw', '--no-abbrev', '--format=', '--', rel], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (log.status !== 0) { return false; }
+  const blobs = new Set(log.stdout.split('\n').flatMap(line => line.split(/\s+/).slice(2, 4)).filter(id => /^[0-9a-f]{40,64}$/.test(id) && !/^0+$/.test(id)));
+  if (blobs.size === 0) { return false; }
+  const ids = [local, Buffer.from(local.toString('utf8').replace(/\r\n/g, '\n'))].map(bytes => spawnSync('git', ['-C', templateDir, 'hash-object', '--stdin'], { input: bytes, encoding: 'utf8' }).stdout.trim());
+  return ids.some(id => blobs.has(id));
 }
 
 /** Same content, under the whitespace normalization `classifyFile` applies. */
@@ -2774,7 +2798,8 @@ function localComponentFiles(components: readonly Component[], repoRoot: string)
  * ALL four hold, and is kept otherwise (fail closed):
  *  1. it matches `cfg.cleanupRepoOnly` (and is no project-local skill);
  *  2. upstream has the path at the clone's HEAD or at its component's lock
- *     cursor;
+ *     cursor, or, with no cursor (a first run), at any commit of the clone's
+ *     history (byte-equal only; a shallow clone has none, so the file stays);
  *  3. the local bytes equal that copy (the whitespace normalization of
  *     `classifyFile`);
  *  4. it is not bootstrap-only (watchlist, `updater.protected_paths`) and not
@@ -2820,13 +2845,28 @@ export function cleanupBoilerplateCopies(
       continue;
     }
     if (!cursorKnown) {
-      // An older upstream copy cannot be ruled out: unproven either way.
+      if (inUpstreamHistory(templateDir, rel, local)) {
+        result.removed.push(rel);
+        continue;
+      }
       result.kept.push({ path: rel, reason: 'unverified' });
       continue;
     }
     if (head === null && atCursor === null) { continue; } // upstream never had it: the project's own file
     result.kept.push({ path: rel, reason: 'edited' });
   }
+
+  const removing = new Set(result.removed);
+  const importers = localComponentFiles(cfg.components, repoRoot).filter(rel => matches(rel) && !removing.has(rel));
+  while (importers.length > 0) {
+    const from = importers.shift() ?? '';
+    for (const dep of relativeImports(repoRoot, from)) {
+      if (!removing.delete(dep)) { continue; }
+      result.kept.push({ path: dep, reason: 'imported', by: from });
+      importers.push(dep);
+    }
+  }
+  result.removed = result.removed.filter(rel => removing.has(rel));
 
   if (result.removed.length === 0) { return result; }
   if (dryRun) {
