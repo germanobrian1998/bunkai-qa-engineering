@@ -261,3 +261,6 @@ __pycache__/
 !.pi/skills/
 !.pi/prompts/
 !.pi/themes/
+
+# ----- 2026-12-03 (sync) -----
+.agents/skills/dbhub/
