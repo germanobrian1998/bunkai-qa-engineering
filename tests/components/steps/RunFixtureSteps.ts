@@ -66,12 +66,12 @@ export class RunFixtureSteps extends TestContext {
     return { workspaceId, owner, reader };
   }
 
-  async mintBearer(args: { owner: ApiFixture, workspaceId: string, scopes: CreateTokenBody['scopes'] }): Promise<ApiFixture> {
+  async mintBearer(args: { owner: ApiFixture, workspaceId: string, scopes: CreateTokenBody['scopes'], name?: string }): Promise<ApiFixture> {
     const [, token] = await args.owner.auth.provisionToken({
       scopes: args.scopes,
       workspaceId: args.workspaceId,
       expiresInDays: 1,
-      name: FIXTURE_TOKEN_NAME,
+      name: args.name ?? FIXTURE_TOKEN_NAME,
     });
     this.mintedTokens.push({ api: args.owner, id: token.id });
     const bearer = new ApiFixture({ request: await this.openContext() });

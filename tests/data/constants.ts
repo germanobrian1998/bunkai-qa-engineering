@@ -1,4 +1,4 @@
-import type { RunRecipe } from '@data/types';
+import type { JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RunRecipe, StepMark } from '@data/types';
 
 export const RUN_REPORT_PAGE_SIZE = 50;
 
@@ -158,3 +158,105 @@ export const FINISHED_RUN_MIX_ROWS = [
 ] as const;
 
 export type FinishedRunMixRow = (typeof FINISHED_RUN_MIX_ROWS)[number];
+
+export const JUNIT_REPORT = {
+  contentType: 'application/xml; charset=utf-8',
+  cacheControl: 'private, no-store',
+  toastTitle: 'JUnit XML report downloaded',
+  buttonLabel: 'Download JUnit XML',
+  compareLabel: 'Compare with previous run',
+  abortReason: 'Build cancelled',
+  failureNote: 'Card form stays disabled',
+} as const;
+
+const PASSED: StepMark = { status: 'passed' };
+const PENDING: StepMark = { status: 'pending' };
+const BLOCKED: StepMark = { status: 'blocked' };
+const failed = (note?: string): StepMark => (note === undefined ? { status: 'failed' } : { status: 'failed', note });
+const NOTE = JUNIT_REPORT.failureNote;
+const NOTE_LINE = `Step 1 failed: ${NOTE}`;
+
+export const JUNIT_VERDICT_ROWS: JunitVerdictRow[] = [
+  { label: 'three passed steps', outcome: 'a plain testcase', atcIndexes: [2], steps: [[PASSED, PASSED, PASSED]], verdict: 'passed', expected: { cases: [{ kind: 'passed' }], totals: { tests: 1, failures: 0, skipped: 0 } } },
+  { label: 'a failed step then two passed steps', outcome: 'one failure line', atcIndexes: [2], steps: [[failed(NOTE), PASSED, PASSED]], verdict: 'failed', expected: { cases: [{ kind: 'failure', lines: [NOTE_LINE] }], totals: { tests: 1, failures: 1, skipped: 0 } } },
+  { label: 'a failed step then a step never executed', outcome: 'one failure line', atcIndexes: [1], steps: [[failed(NOTE), PENDING]], verdict: 'failed', expected: { cases: [{ kind: 'failure', lines: [NOTE_LINE] }], totals: { tests: 1, failures: 1, skipped: 0 } } },
+  { label: 'a failed step then a blocked step', outcome: 'one failure line', atcIndexes: [1], steps: [[failed(NOTE), BLOCKED]], verdict: 'failed', expected: { cases: [{ kind: 'failure', lines: [NOTE_LINE] }], totals: { tests: 1, failures: 1, skipped: 0 } } },
+  { label: 'a blocked step then two passed steps', outcome: 'a skipped Blocked testcase', atcIndexes: [2], steps: [[BLOCKED, PASSED, PASSED]], verdict: 'failed', expected: { cases: [{ kind: 'skipped', message: 'Blocked' }], totals: { tests: 1, failures: 0, skipped: 1 } } },
+  { label: 'a blocked step then a step never executed', outcome: 'a skipped Blocked testcase', atcIndexes: [1], steps: [[BLOCKED, PENDING]], verdict: 'failed', expected: { cases: [{ kind: 'skipped', message: 'Blocked' }], totals: { tests: 1, failures: 0, skipped: 1 } } },
+  { label: 'two passed steps then a step never executed', outcome: 'a skipped Not run testcase', atcIndexes: [2], steps: [[PASSED, PASSED, PENDING]], verdict: 'failed', expected: { cases: [{ kind: 'skipped', message: 'Not run' }], totals: { tests: 1, failures: 0, skipped: 1 } } },
+  { label: 'one step never executed', outcome: 'a skipped Not run testcase', atcIndexes: [0], steps: [[PENDING]], verdict: 'failed', expected: { cases: [{ kind: 'skipped', message: 'Not run' }], totals: { tests: 1, failures: 0, skipped: 1 } } },
+  {
+    label: 'three ATCs that pass, fail and block',
+    outcome: 'a plain, a failure and a skipped Blocked testcase',
+    atcIndexes: [0, 0, 0],
+    steps: [[PASSED], [failed(NOTE)], [BLOCKED]],
+    verdict: 'failed',
+    expected: { cases: [{ kind: 'passed' }, { kind: 'failure', lines: [NOTE_LINE] }, { kind: 'skipped', message: 'Blocked' }], totals: { tests: 3, failures: 1, skipped: 1 } },
+  },
+  { label: 'a passed step then a failed step', outcome: 'a failure line naming step 2', atcIndexes: [1], steps: [[PASSED, failed(NOTE)]], verdict: 'failed', expected: { cases: [{ kind: 'failure', lines: [`Step 2 failed: ${NOTE}`] }], totals: { tests: 1, failures: 1, skipped: 0 } } },
+  {
+    label: 'three failed steps, the second without a note',
+    outcome: 'three failure lines in step order',
+    atcIndexes: [2],
+    steps: [[failed('A'), failed(), failed('B')]],
+    verdict: 'failed',
+    expected: { cases: [{ kind: 'failure', lines: ['Step 1 failed: A', 'Step 2 failed', 'Step 3 failed: B'] }], totals: { tests: 1, failures: 1, skipped: 0 } },
+  },
+];
+
+export const JUNIT_TEXT_ROWS: JunitTextRow[] = [
+  {
+    label: 'markup, quotes and accented letters',
+    outcome: 'keep readable text unchanged and escape the markup',
+    note: '<b>Tom & "Jerry"</b>, \'quotes\', Camión Ñandú é',
+    expected: {
+      rawFragment: 'Step 1 failed: &lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;, &apos;quotes&apos;, Camión Ñandú é',
+      failureText: 'Step 1 failed: <b>Tom & "Jerry"</b>, \'quotes\', Camión Ñandú é',
+      forbiddenRaw: ['<b>Tom'],
+    },
+  },
+  {
+    label: 'a DOCTYPE',
+    outcome: 'escape the DOCTYPE',
+    note: '<!DOCTYPE html>',
+    expected: { rawFragment: 'Step 1 failed: &lt;!DOCTYPE html&gt;', failureText: 'Step 1 failed: <!DOCTYPE html>', forbiddenRaw: ['<!DOCTYPE'] },
+  },
+  {
+    label: 'quotes around a line break',
+    outcome: 'keep the line break as a character reference',
+    note: 'He said "stop"\n"now"',
+    expected: { rawFragment: 'Step 1 failed: He said &quot;stop&quot;&#10;&quot;now&quot;', failureText: 'Step 1 failed: He said "stop"\n"now"', forbiddenRaw: [] },
+  },
+  {
+    label: 'tab, line feed and carriage return',
+    outcome: 'keep the whitespace controls as character references',
+    note: 'a\tb\nc\rd',
+    expected: { rawFragment: 'Step 1 failed: a&#9;b&#10;c&#13;d', failureText: 'Step 1 failed: a\tb\nc\rd', forbiddenRaw: [] },
+  },
+  {
+    label: 'control characters XML forbids',
+    outcome: 'strip the control characters',
+    note: 'a\u0008b\u000Bc\u001Fd',
+    expected: { rawFragment: 'Step 1 failed: abcd', failureText: 'Step 1 failed: abcd', forbiddenRaw: ['\u0008', '\u000B', '\u001F'] },
+  },
+  {
+    label: 'the DEL character',
+    outcome: 'strip the DEL character',
+    note: 'a\u007Fb',
+    expected: { rawFragment: 'Step 1 failed: ab', failureText: 'Step 1 failed: ab', forbiddenRaw: ['\u007F'] },
+  },
+  {
+    label: 'U+FFFE and U+FFFF',
+    outcome: 'strip the non-characters',
+    note: 'a￾b￿c',
+    expected: { rawFragment: 'Step 1 failed: abc', failureText: 'Step 1 failed: abc', forbiddenRaw: ['￾', '￿'] },
+  },
+];
+
+export const JUNIT_ROUND_TRIP_ROWS: JunitRoundTripRow[] = [
+  { label: 'a Passed Run whose testcases are all plain', steps: [[PASSED], [PASSED]], close: { kind: 'finish', verdict: 'passed' }, verdict: 'passed' },
+  { label: 'a Failed Run with one failure testcase', steps: [[PASSED], [failed(NOTE)]], close: { kind: 'finish', verdict: 'failed' }, verdict: 'failed' },
+  { label: 'a Run with one skipped Not run testcase', steps: [[PASSED], [PENDING]], close: { kind: 'finish', verdict: 'failed' }, verdict: 'failed' },
+  { label: 'an Aborted Run', steps: [[PASSED], [PENDING]], close: { kind: 'abort', reason: JUNIT_REPORT.abortReason }, verdict: 'failed' },
+  { label: 'a Passed Run finished with one step never executed', steps: [[PASSED], [PENDING]], close: { kind: 'finish', verdict: 'passed' }, verdict: 'failed' },
+];

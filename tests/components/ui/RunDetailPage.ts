@@ -1,19 +1,22 @@
 import type { SeededRun } from '@data/types';
 import type { TestContextOptions } from '@TestContext';
 
-import { ACTIVE_WORKSPACE_COOKIE } from '@data/constants';
+import { ACTIVE_WORKSPACE_COOKIE, JUNIT_REPORT } from '@data/constants';
 import { expect } from '@playwright/test';
 import { UiBase } from '@ui/UiBase';
 import { activeWorkspaceCookie } from '@utils/cookies';
 import { atc, step } from '@utils/decorators';
 
 const CONTENT_TIMEOUT_MS = 30_000;
+const TOAST_GONE_TIMEOUT_MS = 15_000;
 const STATUS_TOKEN = { passed: 'pass', failed: 'fail' } as const;
 
 export class RunDetailPage extends UiBase {
   constructor(options: TestContextOptions) {
     super(options);
   }
+
+  private readonly downloadButton = () => this.page.getByTestId('runner-download-junit-button');
 
   @step
   async goto(args: { projectSlug: string, workspaceId: string, runId: string }): Promise<void> {
@@ -48,6 +51,42 @@ export class RunDetailPage extends UiBase {
           `step ${chained.position}.${recorded.position} shows its recorded status`,
         ).toHaveAttribute('data-status', STATUS_TOKEN[recorded.status]);
       }
+    }
+  }
+
+  @atc('BK-2877')
+  async expectDownloadOfferedAfterCompare(args: { projectSlug: string, workspaceId: string, runId: string }): Promise<void> {
+    await this.goto(args);
+    await expect(this.downloadButton(), 'exactly one download button is shown').toHaveCount(1);
+    await expect(
+      this.page.locator('[data-testid="runner-compare-button"] + [data-testid="runner-download-junit-button"]'),
+      'the download button comes directly after the compare button',
+    ).toBeVisible();
+    await expect(this.page.getByTestId('runner-compare-button')).toHaveText(JUNIT_REPORT.compareLabel);
+    await expect(this.downloadButton()).toHaveText(JUNIT_REPORT.buttonLabel);
+  }
+
+  @atc('BK-2880')
+  async downloadReportAndConfirmByName(args: {
+    projectSlug: string
+    workspaceId: string
+    runId: string
+    expectedFilename: string
+    attempts: number
+  }): Promise<void> {
+    await this.goto(args);
+    const download = this.downloadButton();
+    for (let attempt = 1; attempt <= args.attempts; attempt++) {
+      if (attempt > 1) {
+        await expect(this.page.getByText(JUNIT_REPORT.toastTitle), `the toast of attempt ${attempt - 1} is gone`).toBeHidden({ timeout: TOAST_GONE_TIMEOUT_MS });
+      }
+      await expect(download).toBeEnabled();
+      const saved = this.page.waitForEvent('download');
+      await download.click();
+      const file = await saved;
+      expect(file.suggestedFilename(), `attempt ${attempt} saves the named file`).toBe(args.expectedFilename);
+      await expect(this.page.getByText(JUNIT_REPORT.toastTitle), `attempt ${attempt} is confirmed by a toast`).toBeVisible();
+      await expect(this.page.getByText(`Saved as ${args.expectedFilename}.`), `attempt ${attempt} names the saved file`).toBeVisible();
     }
   }
 }
