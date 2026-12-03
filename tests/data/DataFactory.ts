@@ -126,18 +126,27 @@ export class DataFactory {
     return args.character.repeat(args.count);
   }
 
-  static createAtcPayload(args: { title: string, moduleId: string, userStoryId: string, acceptanceCriterionIds: string[] }): CreateAtcRequest {
+  static createAtcPayload(args: { title: string, moduleId: string, userStoryId: string, acceptanceCriterionIds: string[], stepCount?: number }): CreateAtcRequest {
     return {
       title: args.title,
       module_id: args.moduleId,
       user_story_id: args.userStoryId,
       acceptance_criterion_ids: args.acceptanceCriterionIds,
       layer: 'API',
-      steps: [
-        { position: 1, content: faker.lorem.sentence() },
-        { position: 2, content: faker.lorem.sentence() },
-      ],
+      steps: Array.from({ length: args.stepCount ?? 2 }, (_, index) => ({ position: index + 1, content: faker.lorem.sentence() })),
     };
+  }
+
+  static createPatName(): string {
+    return `kata-bk2785-${faker.string.alphanumeric({ length: 10, casing: 'lower' })}`;
+  }
+
+  static createEvidenceUrl(): string {
+    return `https://evidence.example.test/${faker.string.uuid()}`;
+  }
+
+  static createPipelineUrl(): string {
+    return `https://ci.example.test/pipelines/${faker.string.uuid()}`;
   }
 
   static createInvalidToken(): string {

@@ -163,3 +163,97 @@ export interface PlanFigureSeed {
   closedPlanId: string
   milestoneId: string
 }
+
+export interface StepMark {
+  status: 'passed' | 'failed' | 'blocked' | 'pending'
+  note?: string
+  evidenceUrl?: string
+}
+
+export interface RunCiContext {
+  branch: string
+  commit: string
+  pipelineName: string
+  pipelineUrl: string
+}
+
+export interface ClosedRunRecipe {
+  atcIds: string[]
+  steps: StepMark[][]
+  close: { kind: 'finish', verdict: FinishRunBody['verdict'] } | { kind: 'abort', reason: string }
+  executor?: { mode: 'agent' | 'ci', ci?: RunCiContext }
+}
+
+export interface SeededClosedRun {
+  runId: string
+  testId: string
+  testTitle: string
+  atcTitles: string[]
+  environmentId: string
+  environmentName: string
+  projectSlug: string
+  workspaceId: string
+}
+
+export interface JunitCase {
+  name: string
+  classname: string
+  time?: string
+  failure?: string
+  skipped?: string
+  children: string[]
+}
+
+export interface ParsedJunit {
+  suites: number
+  suite: Record<string, string>
+  properties: Record<string, string>
+  cases: JunitCase[]
+}
+
+export type JunitCaseExpectation
+  = | { kind: 'passed' }
+    | { kind: 'failure', lines: string[] }
+    | { kind: 'skipped', message: 'Blocked' | 'Not run' };
+
+export interface JunitVerdictExpectation {
+  cases: JunitCaseExpectation[]
+  totals: { tests: number, failures: number, skipped: number }
+}
+
+export interface JunitTextExpectation {
+  failureText: string
+  rawFragment: string
+  forbiddenRaw: string[]
+}
+
+export interface JunitStructureExpectation {
+  testTitle: string
+  atcTitles: string[]
+  properties: Record<string, string>
+  startedAt: string
+  finishedAt: string | null
+}
+
+export interface JunitVerdictRow {
+  label: string
+  outcome: string
+  atcIndexes: number[]
+  steps: StepMark[][]
+  verdict: FinishRunBody['verdict']
+  expected: JunitVerdictExpectation
+}
+
+export interface JunitTextRow {
+  label: string
+  outcome: string
+  note: string
+  expected: JunitTextExpectation
+}
+
+export interface JunitRoundTripRow {
+  label: string
+  steps: StepMark[][]
+  close: ClosedRunRecipe['close']
+  verdict: FinishRunBody['verdict']
+}

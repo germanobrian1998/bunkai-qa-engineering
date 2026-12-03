@@ -109,7 +109,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope, or the caller is a Viewer (`details.reason = forbidden_role`). A non-member gets 404. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -241,7 +241,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope, or the caller is a Viewer (`details.reason = forbidden_role`). A non-member gets 404. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -320,7 +320,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope, or the caller is a Viewer (`details.reason = forbidden_role`). A non-member gets 404. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -687,7 +687,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -789,7 +789,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -887,7 +887,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a writer of the owning workspace. */
+                /** @description Missing atc:write scope, or not a writer of the owning workspace. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -971,7 +971,10 @@ export interface paths {
                                 priority: "Critical" | "High" | "Medium" | "Low" | null;
                                 /** @description Monotonic per ATC. Starts at 1, +1 per edit. */
                                 version: number;
-                                /** @enum {string} */
+                                /**
+                                 * @description The ATC's latest Run result, the value the workbench shows: `unrun` when no Run holds the ATC. Never the stored column, which has no writer.
+                                 * @enum {string}
+                                 */
                                 status: "pass" | "fail" | "blocked" | "skipped" | "running" | "unrun";
                                 tags: string[];
                                 /** Format: date-time */
@@ -1067,7 +1070,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing `atc:write` scope, or not a writer of the owning workspace. */
+                /** @description Missing `atc:write` scope, or not a writer of the owning workspace. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1146,7 +1149,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1317,7 +1320,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a writer of the Project's workspace (a viewer). */
+                /** @description Missing atc:write scope, or not a writer of the Project's workspace (a viewer). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1714,6 +1717,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out, and optionally revoke my personal access tokens
+         * @description Ends the calling browser session server-side. Session-only (`auth: 'cookie-only'`): a headless caller replays the session cookie that `POST /api/v1/auth/signin` sets. The body is optional; an empty body means `{}`, and unknown fields are ignored. With `revoke_pats: true` the tokens are revoked first, then every session is ended, then a second pass revokes any token minted in between; if the revoke or the session end fails the response is 500 and the session stays usable, so the call can be retried. A Supabase access token captured before sign-out may keep working against the Supabase REST API until it expires (up to 1 hour); Bunkai routes reject the ended session at once. No `Idempotency-Key` is needed: a repeat with the same session is 401.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["SignOutBody"];
+                };
+            };
+            responses: {
+                /** @description Signed out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignOutResponse"];
+                    };
+                };
+                /** @description The body is not valid JSON. Nothing was changed. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description No valid session: missing, expired or already ended. With `revoke_pats: true`, also returned when this session was ended by another request before every session could be signed out; the tokens revoked so far stay revoked, so sign in again and retry. Also returned when an `Authorization: Bearer` header carries a token that is invalid, revoked or expired, even if a valid session cookie is present. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description A valid Bearer PAT was sent. Sign-out is a session operation; a token cannot sign itself out. A Bearer header is checked before the cookie, so this applies even when a valid session cookie is also present. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The body is not an object, or `revoke_pats` is not a boolean. Nothing was changed. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The token revoke or the session end failed. The session is still valid; retry. If the tokens were already revoked, the retry reports `revoked_pats: 0`. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/signin": {
         parameters: {
             query?: never;
@@ -2002,7 +2093,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member with write access. */
+                /** @description Missing atc:write scope or not a member with write access. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2103,7 +2194,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or a workspace member without write access (`forbidden`). */
+                /** @description Missing atc:write scope, a workspace member without write access (`forbidden`), or a token scoped to another workspace than the bug's (`token_workspace_mismatch`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2349,7 +2440,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or a workspace member without write access, such as a Viewer (`forbidden`). */
+                /** @description Missing atc:write scope, a workspace member without write access, such as a Viewer (`forbidden`), or a token scoped to another workspace than the bug's (`token_workspace_mismatch`). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2446,7 +2537,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or a workspace member without write access (`forbidden`). */
+                /** @description Missing atc:write scope, a workspace member without write access (`forbidden`), or a token scoped to another workspace than the bug's (`token_workspace_mismatch`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2465,6 +2556,94 @@ export interface paths {
                     };
                 };
                 /** @description Validation failed — the target status skips a lifecycle stage (`status_transition_skipped`), or moves backward / stays the same (`status_transition_backward`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bugs/bulk-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk-edit status or severity on up to 200 Bugs of one Project
+         * @description Bearer `atc:write` (or cookie session); member role or higher. ONE field per request, `status` or `severity`, on up to 200 items of one Project; a repeated id is evaluated once with the lowest version sent. Each Bug is processed on its own: partial success is the normal shape and the report lists one outcome per distinct Bug. **Status** follows the single-Bug lifecycle (open -> in_progress -> resolved -> closed): the stage already held is `unchanged`, the next stage changes, a stage further ahead is refused `status_transition_skipped` and an earlier one `status_transition_backward`; `version` is ignored. Each changed Bug writes `bug.status_changed` (`previous_status`, `status`, `assignee_user_id`, `bulk: true`) and notifies its reporter and assignee exactly as a single change does. **Severity** accepts P1 to P4: an equal value is `unchanged` whatever version is sent; otherwise a sent `version` that is not the Bug's `content_version` refuses it `stale_version`, and no version skips the check. Each changed Bug bumps `content_version` and writes `bug.corrected` (`title`, `changes.severity`, `bulk: true`), with no notification. A Bug of another Project or workspace and an unknown id are both `not_found`. A failure inside one Bug's write refuses that Bug `write_failed` and keeps the others. `dry_run: true` runs the same evaluation with no lock, no write, no event and no notification; it is advisory, because a concurrent edit can still change the outcome of the real call.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BugBulkEditRequest"];
+                };
+            };
+            responses: {
+                /** @description Per-Bug report (possibly with refusals). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BugBulkEditReport"];
+                    };
+                };
+                /** @description Body is not valid JSON (`bad_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a viewer of the workspace (`details.reason: insufficient_role`), or a token scoped to another workspace (`token_workspace_mismatch`). Nothing was written. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Project is unknown or the caller is not a member of its workspace (non-disclosing). Nothing was written. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Validation failed (an id or `project_id` that is not a UUID, an empty or over-200 selection, a field other than status or severity, a change with both or with extra keys, a value outside the vocabulary), or `project_read_only` for a Project over its workspace plan's limit, dry run included. Nothing was written. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2755,7 +2934,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3443,7 +3622,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3539,7 +3718,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3633,7 +3812,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or a read-only member of the workspace. */
+                /** @description Missing atc:write scope, or a read-only member of the workspace. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3720,7 +3899,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3797,7 +3976,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3945,7 +4124,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4159,7 +4338,7 @@ export interface paths {
         };
         /**
          * Export a Project's whole ATC library as a CSV file
-         * @description Bearer `atc:read` (or cookie session). Columns, fixed order: ATC ID, Slug, Title, Module, Layer, Tags, Status. Multiple Tags for one ATC join into a single cell with `; ` (semicolon-space). Any cell containing a comma, a double quote, or a line break is RFC4180-quoted, with embedded double quotes doubled. A cell whose content starts with `=`, `+`, `-`, `@`, a tab, or a CR is prefixed with a literal `'` before that escaping, to neutralize spreadsheet formula injection (OWASP guidance). The body is prefixed with a UTF-8 BOM so non-ASCII Title/Tag content renders correctly in Windows Excel. A Project with zero ATCs returns a header-only CSV (200, never an error). No row cap: every non-archived ATC is included regardless of library size.
+         * @description Bearer `atc:read` (or cookie session). Columns, fixed order: ATC ID, Slug, Title, Module, Layer, Tags, Status. Status is the ATC's latest Run result (`pass`, `fail`, `blocked`, `skipped`, `running`, `unrun`), the value the workbench shows. Multiple Tags for one ATC join into a single cell with `; ` (semicolon-space). Any cell containing a comma, a double quote, or a line break is RFC4180-quoted, with embedded double quotes doubled. A cell whose content starts with `=`, `+`, `-`, `@`, a tab, or a CR is prefixed with a literal `'` before that escaping, to neutralize spreadsheet formula injection (OWASP guidance). The body is prefixed with a UTF-8 BOM so non-ASCII Title/Tag content renders correctly in Windows Excel. A Project with zero ATCs returns a header-only CSV (200, never an error). No row cap: every non-archived ATC is included regardless of library size.
          */
         get: {
             parameters: {
@@ -4290,7 +4469,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or a viewer (`forbidden`). */
+                /** @description Missing atc:write scope, or a viewer (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4416,7 +4595,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or no longer a writer (`forbidden`). */
+                /** @description Missing atc:write scope, or no longer a writer (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4530,7 +4709,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or no longer a writer (`forbidden`). */
+                /** @description Missing atc:write scope, or no longer a writer (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5333,7 +5512,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5362,6 +5541,266 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/repository-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a Project's repository URL
+         * @description Any workspace member or viewer. A Project that was never configured answers no URL. A Project the caller cannot see answers the same 404 as a missing one.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The repository URL (or null). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRepositorySettingsResponse"];
+                    };
+                };
+                /** @description Malformed project id. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Caller is not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:read scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Project not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        /**
+         * Save a Project's repository URL
+         * @description Owner or admin only (scope `workspace:admin` plus a live role check). `repository_url` is required: an https URL with no embedded credentials, trimmed; null, or an empty or whitespace-only string, clears it.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProjectRepositorySettingsPutBody"];
+                };
+            };
+            responses: {
+                /** @description Saved; the stored URL. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRepositorySettingsPutResponse"];
+                    };
+                };
+                /** @description Malformed project id or invalid JSON body. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Caller is not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing workspace:admin scope, a token scoped to another workspace, or the caller is not an owner or admin (`details.reason` `admin_required`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Project not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Validation failed. `details.reason` is `repository_url_invalid`, `details.field` `repository_url` (not an https URL, or it carries credentials). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/runs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a Project's filtered Runs as one CSV file
+         * @description Bearer `atc:read` (or cookie session). Anyone who can read the Project Run report can export it, viewers and read-only Projects included. Takes the report filters (`GET /api/v1/projects/{id}/runs/report`) with the same meaning, and answers every matching Run of this Project, Running and Aborted included, newest first (start time, then Run id, both descending), read at one instant. Not paged: `limit` or `cursor` is refused (422, reason `export_not_paged`). The whole file or nothing: above 5,000 matching Runs the answer is 422 `export_too_large`, and a file over 4,500,000 bytes is 413 `file_too_large`. The CSV is UTF-8 with a byte-order mark, CRLF record delimiters and RFC 4180 quoting; header `Run ID,Test,Branch,Module,Environment,Executor,Mode,Outcome,Ran (UTC),Finished (UTC)`; Executor is Human, Agent or CI; Mode is Manual or Automated; Outcome is Passed, Failed, Aborted or Running; times are `YYYY-MM-DD HH:mm:ss` in UTC; a missing branch, module, environment or finish is an empty cell. A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading `'` so a spreadsheet reads it as text. File name `<project-slug>-runs-YYYYMMDD-HHMMSS.csv` in UTC. Responses are `Cache-Control: private, no-store`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Inclusive lower bound on the Run start, matched as a UTC calendar day (YYYY-MM-DD). Same rule as the report. */
+                    date_from?: string;
+                    /** @description Inclusive upper bound on the Run start, matched as a UTC calendar day (YYYY-MM-DD). Rejected (422) when earlier than date_from. */
+                    date_to?: string;
+                    /** @description Only Runs whose module is exactly this one; Runs of its child modules are not included. */
+                    module_id?: string;
+                    /** @description Repeatable. `running` is not a filter value (422); a running Run still appears when the other filters match. */
+                    status?: ("passed" | "failed" | "aborted")[];
+                    /** @description Repeatable. Manual is `human`; Automated is `agent` and `ci`. */
+                    executor?: ("human" | "agent" | "ci")[];
+                    /** @description Only Runs reported with exactly this branch, case-sensitive. */
+                    branch?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The Project whose Runs to export. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The CSV file, `Content-Disposition: attachment`. A header-only file when nothing matches. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                /** @description Malformed Project id (not a UUID). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated, or a revoked or expired token. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:read scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Project not found (missing, not visible, or another workspace, non-disclosing). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The file would be over 4,500,000 bytes, the hosted response limit (`file_too_large`, reason `export_file_too_large`). No partial file is sent. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description A filter failed validation (`validation_failed`), `limit` or `cursor` was sent (`validation_failed`, reason `export_not_paged`), or more than 5,000 Runs match (`export_too_large`, message "More than 5,000 runs match. Narrow the filters and export again."). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5904,7 +6343,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or the caller is a viewer / not a member. */
+                /** @description Missing atc:write scope, or the caller is a viewer / not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6614,7 +7053,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope, or a viewer (`forbidden`). */
+                /** @description Missing run:execute scope, or a viewer (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6862,7 +7301,7 @@ export interface paths {
         put?: never;
         /**
          * Finish an in-progress Run with a final verdict
-         * @description Bearer `run:execute` (or cookie session); member+ write access. Transactional finish via one SECURITY DEFINER RPC: closes the Run with the chosen final verdict `passed` or `failed` (sets `finished_at`, bumps `version`), marks every not-yet-executed step `skipped`, and preserves already-recorded step results. The run duration is derived from `started_at` and `finished_at`; a caller-supplied duration is ignored (BK-223). Only a `running` Run can be finished — an already-closed Run (passed/failed/aborted) returns 409. A human, an AI Test Agent, and a CI pipeline are handled identically. Finish is first-wins: a concurrent double-submit (or a race with abort) serializes on a row lock and the loser gets 409.
+         * @description Bearer `run:execute` (or cookie session); member+ write access. Transactional finish via one SECURITY DEFINER RPC: closes the Run with the chosen final verdict `passed` or `failed` (sets `finished_at`, bumps `version`), marks every not-yet-executed step `skipped`, and preserves already-recorded step results. The run duration is derived from `started_at` and `finished_at`; a caller-supplied duration is ignored (BK-223). A `passed` verdict is refused while any step of the Run is failed or blocked; `failed` is always accepted. Only a `running` Run can be finished — an already-closed Run (passed/failed/aborted) returns 409. A human, an AI Test Agent, and a CI pipeline are handled identically. Finish is first-wins: a concurrent double-submit (or a race with abort) serializes on a row lock and the loser gets 409.
          */
         post: {
             parameters: {
@@ -6926,7 +7365,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The run is already closed and cannot be finished (`conflict`, reason `run_not_finishable`). */
+                /** @description The run is already closed and cannot be finished (`conflict`, reason `run_not_finishable`), or the verdict is `passed` while a step of the run is failed or blocked (`conflict`, reason `finish_verdict_contradicts_results`, BK-2793). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6946,6 +7385,102 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}/junit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a closed Run as a JUnit XML report
+         * @description Bearer `atc:read` (or cookie session). Any member who can read the Run, viewers included, read-only Projects included. Answers the whole file or nothing: `<testsuites>` holding one `<testsuite>` whose `name` is the Test title recorded on the Run, with `tests`, `failures`, `skipped`, `errors="0"`, `timestamp` (start, UTC) and `time` (seconds from start to finish). One `<testcase>` per chain position in order, `name` = ATC title, `classname` = Test title, decided by its steps: any failed step gives `<failure message>` listing each failed step as "Step n failed" plus ": note" when it has one (2000 characters at most); otherwise any blocked step gives `<skipped message="Blocked">`; otherwise every step passed gives a plain testcase; anything else gives `<skipped message="Not run">`. Run details are `bunkai.*` suite properties (`run_id`, `status`, `executor_mode`, `environment`, `abort_reason`, `branch`, `commit`, `pipeline_name`, `pipeline_url`), written only when the Run has them, and report entries of a CI Run that matched no step are `bunkai.unmatched.<n>.name|classname|result` properties. Names are cut at 255 characters; characters XML 1.0 forbids are removed. No person's name or identifier and no evidence is written. The file is accepted back by `POST /api/v1/runs/uploads`. File name `<project-slug>-run-<first 8 characters of the Run id>-junit.xml`, using the Project slug at download time. Responses are `Cache-Control: private, no-store`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The closed Run to download. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The JUnit XML report, `Content-Disposition: attachment`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/xml": string;
+                    };
+                };
+                /** @description Malformed id (not a UUID). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated, or a revoked or expired token. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:read scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Run not found (missing, not visible, or foreign workspace, non-disclosing). A member of a workspace the Owner has deleted gets `not_found` with reason `workspace_deleted` instead. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Run is still running (`conflict`, reason `run_not_closed`): finish or abort it first. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The file would be over 4,500,000 bytes, the hosted response limit (`file_too_large`, reason `run_report_too_large`). No partial file is sent. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7086,7 +7621,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope, or no longer a member with write access (`forbidden`). */
+                /** @description Missing run:execute scope, or no longer a member with write access (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7286,7 +7821,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope, a viewer, or somebody else's attachment (`forbidden`, reason `not_uploader`). */
+                /** @description Missing run:execute scope, a viewer, or somebody else's attachment (`forbidden`, reason `not_uploader`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7408,7 +7943,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed — status is not one of passed, failed, or blocked, note/evidence_url exceed 2000 characters, or evidence_url is not an http:// or https:// URL (`validation_failed`). */
+                /** @description Validation failed — status is not one of passed, failed, or blocked, note/evidence_url exceed 2000 characters or contain a NUL character or an unpaired UTF-16 surrogate, or evidence_url is not an http:// or https:// URL (`validation_failed`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -7519,6 +8054,267 @@ export interface paths {
                     };
                 };
                 /** @description Validation failed (`validation_failed`: reasons `verdict_invalid`, `step_result_invalid`, `steps_incomplete` with `missing_positions`, `steps_duplicate_position`, `verdict_inconsistent`, `duration_invalid`, `evidence_*`, `idempotency_key_invalid`, and for a CI detail `commit_invalid`, `branch_invalid`, `pipeline_name_invalid` or `pipeline_url_invalid` with `details.field` naming it), `environment_invalid` (names the unknown environment) or `no_executable_steps`. Nothing is recorded. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/uploads/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview how a CI results file maps onto a Test
+         * @description BK-226. Reads a JUnit XML report and returns the mapping by position (entry i to chain step i) without writing anything. Signed-in session or Bearer token with scope `run:execute`. Report rejections (`validation_failed`, `details.reason`): `report_empty`, `report_not_utf8`, `report_not_gzip`, `report_dtd_forbidden`, `report_not_xml`, `report_not_junit`, `report_no_entries`, `report_too_many_entries`, `report_too_complex`; also `environment_invalid` and `no_executable_steps`.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The Test the report belongs to. A token only reaches Tests of its own workspace (otherwise 404). */
+                    test_id: string;
+                    /** @description The NAME of one of the Test's Project environments (case-insensitive). */
+                    environment: string;
+                    /** @description The report's file name, kept on the run. Defaults to `report.xml`. */
+                    file_name?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The JUnit XML report itself, 10 MB (10485760 bytes) at most once decompressed, UTF-8. Root `<testsuites>` or `<testsuite>`; every `<testcase>` is one entry, nested suites flattened in document order, at most 1000 entries, 50000 elements and 100000 attributes. A DOCTYPE or entity declaration is refused. The hosting platform refuses request bodies above 4.5 MB, so send a larger report gzip-compressed with `Content-Type: application/gzip`. */
+            requestBody: {
+                content: {
+                    "application/xml": string;
+                    "text/xml": string;
+                    "application/gzip": string;
+                };
+            };
+            responses: {
+                /** @description The mapping preview. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            preview: components["schemas"]["RunUploadPreview"];
+                        };
+                    };
+                };
+                /** @description Not authenticated, or the token is revoked or expired. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `run:execute` scope, a viewer, or a token not bound to a workspace (`token_not_workspace_scoped`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Test does not exist, is not visible, or belongs to another workspace than the token's (`not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Test is archived (`details.reason: test_archived`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The report is larger than 10 MB, compressed or once decompressed (`file_too_large`). Nothing is read or inflated past the limit. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Content-Type is not `application/xml`, `text/xml` or `application/gzip` (`unsupported_media_type`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing to preview. Report rejections (`validation_failed`, `details.reason`): `report_empty`, `report_not_utf8`, `report_not_gzip`, `report_dtd_forbidden`, `report_not_xml`, `report_not_junit`, `report_no_entries`, `report_too_many_entries`, `report_too_complex`; also `environment_invalid` and `no_executable_steps`. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a finished run from a CI results file
+         * @description BK-226. Signed-in session or Bearer token with scope `run:execute`, member role or higher; a read-only project refuses it (`project_read_only`). Maps the JUnit XML report onto the Test's chain by position and creates the run already finished through the same rulebook as POST /runs/submissions, with executor mode `ci`: `failure` and `error` fail the step, `skipped` and uncovered steps are blocked, the verdict is passed only when every step passed, and unmapped entries are kept on the run (`report`). CI context (BK-2097): `commit`, `branch`, `pipeline_name` and `pipeline_url` are optional query parameters, in any combination, with the limits and messages of POST /runs/submissions; they are stored with the run, written once, returned on every read of it, and never read from the report itself. The same `idempotency_key` with other details is 409 `idempotency_key_conflict`. The hosting platform refuses a URL above 14 KB before the app answers, and nothing is recorded. Percent-encoding turns one non-ASCII character into up to 12 bytes, so a `pipeline_url` of about 1200 such characters, or several values near their maximum, can reach that limit. Example: `curl -X POST "$BUNKAI_URL/api/v1/runs/uploads?test_id=…&environment=Staging&acknowledge_unmapped=true" -H "Authorization: Bearer $BUNKAI_TOKEN" -H "Content-Type: application/xml" --data-binary @junit.xml`; with CI context: `curl -X POST "$BUNKAI_URL/api/v1/runs/uploads" --url-query "test_id=$TEST_ID" --url-query "environment=Staging" --url-query "commit=$CI_COMMIT_SHA" --url-query "branch=$CI_COMMIT_REF_NAME" --url-query "pipeline_name=$CI_PIPELINE_NAME" --url-query "pipeline_url=$CI_PIPELINE_URL" -H "Authorization: Bearer $BUNKAI_TOKEN" -H "Content-Type: application/xml" --data-binary @junit.xml` (omit a parameter whose variable is unset). Report rejections (`validation_failed`, `details.reason`): `report_empty`, `report_not_utf8`, `report_not_gzip`, `report_dtd_forbidden`, `report_not_xml`, `report_not_junit`, `report_no_entries`, `report_too_many_entries`, `report_too_complex`; also `environment_invalid` and `no_executable_steps`.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The Test the report belongs to. A token only reaches Tests of its own workspace (otherwise 404). */
+                    test_id: string;
+                    /** @description The NAME of one of the Test's Project environments (case-insensitive). */
+                    environment: string;
+                    /** @description The report's file name, kept on the run. Defaults to `report.xml`. */
+                    file_name?: string;
+                    /** @description Required as `true` when the report has more entries than the Test has chain steps; the extra entries are recorded as not mapped. */
+                    acknowledge_unmapped?: "true" | "false";
+                    /** @description Optional domain key, same rules as POST /runs/submissions (ADR-0026): the same key with the same report, Test and environment within 24 hours returns the first run (200); anything different is 409. */
+                    idempotency_key?: string;
+                    /** @description The `fingerprint` of the preview the person confirmed. When the Test chain or the report differs, the upload is refused with 409 `preview_stale` and nothing is recorded. */
+                    preview_fingerprint?: string;
+                    /** @description BK-2097 CI context: the commit under test, hexadecimal, 7 to 64 characters, any case (stored lower-cased), surrounding whitespace trimmed. Optional, BK-1995 rules. Percent-encode the value (`curl --url-query`): a bare `+` arrives as a space. Sent but empty, or only spaces, is refused. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field and a message that starts with the field name; nothing is recorded. Ignored by the preview. */
+                    commit?: string;
+                    /** @description BK-2097 CI context: the branch under test, 1 to 255 characters, surrounding whitespace trimmed, line breaks and control characters refused. A pipeline running on a tag sends the tag name here (for example `v2.4.0`). Optional, BK-1995 rules. Percent-encode the value (`curl --url-query`): a bare `+` arrives as a space. Sent but empty, or only spaces, is refused. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field and a message that starts with the field name; nothing is recorded. Ignored by the preview. */
+                    branch?: string;
+                    /** @description BK-2097 CI context: the pipeline name, 1 to 100 characters, surrounding whitespace trimmed, line breaks and control characters refused. Optional, BK-1995 rules. Percent-encode the value (`curl --url-query`): a bare `+` arrives as a space. Sent but empty, or only spaces, is refused. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field and a message that starts with the field name; nothing is recorded. Ignored by the preview. */
+                    pipeline_name?: string;
+                    /** @description BK-2097 CI context: a link to the pipeline run, http or https only, at most 2048 characters, surrounding whitespace trimmed, no whitespace inside and no credentials (`https://user:secret@host` is refused). Never put credentials in this URL: a refused value is not stored, but the hosting platform's request logs keep the query string. Optional, BK-1995 rules. Percent-encode the value (`curl --url-query`): a bare `+` arrives as a space. Sent but empty, or only spaces, is refused. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field and a message that starts with the field name; nothing is recorded. Ignored by the preview. */
+                    pipeline_url?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The JUnit XML report itself, 10 MB (10485760 bytes) at most once decompressed, UTF-8. Root `<testsuites>` or `<testsuite>`; every `<testcase>` is one entry, nested suites flattened in document order, at most 1000 entries, 50000 elements and 100000 attributes. A DOCTYPE or entity declaration is refused. The hosting platform refuses request bodies above 4.5 MB, so send a larger report gzip-compressed with `Content-Type: application/gzip`. */
+            requestBody: {
+                content: {
+                    "application/xml": string;
+                    "text/xml": string;
+                    "application/gzip": string;
+                };
+            };
+            responses: {
+                /** @description Replay: the same `idempotency_key` report and CI details within 24 hours returned the original Run (`replayed: true`). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            run: components["schemas"]["Run"];
+                        };
+                    };
+                };
+                /** @description Run recorded. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            run: components["schemas"]["Run"];
+                        };
+                    };
+                };
+                /** @description Not authenticated, or the token is revoked or expired. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `run:execute` scope, a viewer, or a token not bound to a workspace (`token_not_workspace_scoped`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Test does not exist, is not visible, or belongs to another workspace than the token's (`not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Test is archived (`test_archived`), the preview is stale (`preview_stale`), or the `idempotency_key` was used with a different report or different CI details (`idempotency_key_conflict`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The report is larger than 10 MB, compressed or once decompressed (`file_too_large`). Nothing is read or inflated past the limit. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Content-Type is not `application/xml`, `text/xml` or `application/gzip` (`unsupported_media_type`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing is recorded. `unmapped_not_acknowledged` lists the entries without a matching step; `project_read_only` for a locked project; for a CI detail `commit_invalid`, `branch_invalid`, `pipeline_name_invalid` or `pipeline_url_invalid` with `details.field` (checked before the report is read, the first invalid one in that order). Report rejections (`validation_failed`, `details.reason`): `report_empty`, `report_not_utf8`, `report_not_gzip`, `report_dtd_forbidden`, `report_not_xml`, `report_not_junit`, `report_no_entries`, `report_too_many_entries`, `report_too_complex`; also `environment_invalid` and `no_executable_steps`. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -7856,7 +8652,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or the caller is a viewer. */
+                /** @description Missing atc:write scope, or the caller is a viewer. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7949,7 +8745,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or the caller is a viewer. */
+                /** @description Missing atc:write scope, or the caller is a viewer. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8099,7 +8895,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or the caller is a viewer. */
+                /** @description Missing atc:write scope, or the caller is a viewer. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8258,7 +9054,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a member with write access, viewers included (`forbidden`). */
+                /** @description Missing atc:write scope, or not a member of the Test's workspace (`forbidden`, reason `not_a_member`), or a Viewer of it (`forbidden`, reason `forbidden_role`, BK-2239). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8367,7 +9163,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a workspace member with write access (`forbidden`). */
+                /** @description Missing atc:write scope or not a workspace member with write access (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8523,7 +9319,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). */
+                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8596,7 +9392,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). */
+                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8689,7 +9485,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). */
+                /** @description Missing atc:write scope, or not a writer of the owning workspace (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8868,7 +9664,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a workspace member with write access (`forbidden`). */
+                /** @description Missing atc:write scope or not a workspace member with write access (`forbidden`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8907,6 +9703,85 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/bulk-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk add or remove tags on up to 200 Tests
+         * @description Bearer `atc:write` (or cookie session). Adds or removes 1 to 20 tags on up to 200 distinct Tests of one workspace (at most 1000 ids including repeats). There is no whole-set replace in bulk; use `PUT /api/v1/tests/{id}/tags` for one Test. Tags are normalised like the single-Test edit: reserved tags (smoke, sanity, regression) are lowercased and match in any casing, custom tags keep their casing and match exact-case. Length counts characters (code points), at most 50. The workspace is `workspace_id` when sent, otherwise a scoped token's own workspace, otherwise the session's active workspace. Each Test is processed on its own: partial success is the normal shape and the report lists one outcome per distinct Test. A Test whose set would not change is `unchanged` (no version bump, no event), checked before the 20-tag cap; an add that would exceed the cap refuses that Test as a whole. Missing ids and ids of another workspace are both `not_found`. Each changed Test writes its own `test.tags_changed` event (`version`, `old_tags`, `new_tags`, `bulk: true`). `dry_run: true` runs the same evaluation with no lock, no write and no event; it is advisory, because a concurrent edit can still change the outcome of the real call. There is no app-level rate limiter, so the 200-Test ceiling is the only size guard.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TestBulkEditRequest"];
+                };
+            };
+            responses: {
+                /** @description Per-Test report (possibly with refusals). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TestBulkEditReport"];
+                    };
+                };
+                /** @description Body is not valid JSON, or a Test id is not a UUID (`bad_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, not a writer of the workspace (`details.reason: insufficient_role`), or a scoped token naming another workspace (`token_workspace_mismatch`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Validation failed: unknown key, mode other than add or remove, empty or invalid tag list, empty selection, more than 200 distinct Tests, or no workspace context. Nothing was written. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9040,7 +9915,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a workspace member with write access. */
+                /** @description Missing atc:write scope or not a workspace member with write access. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9424,7 +10299,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9503,7 +10378,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member. */
+                /** @description Missing atc:write scope or not a member. A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9951,6 +10826,178 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/v1/workspaces/{id}/billing/downgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview a downgrade to Community
+         * @description Owner-only. Lists exactly what a downgrade from Cloud to Community changes: the projects that become read-only (oldest first), members above the Community seat cap (which block the downgrade), and the retention window. Nothing is ever deleted. The preview is mandatory: the confirm must carry the `preview_token` returned here.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The consequence preview. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingDowngradePreview"];
+                    };
+                };
+                /** @description Malformed workspace id, body or Idempotency-Key. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `workspace:admin`, wrong workspace, or not the OWNER (`details.reason: not_workspace_owner`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description No paid Cloud subscription (`no_active_subscription`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Downgrade to Community now
+         * @description Owner-only. Ends the Cloud subscription at once with no proration or refund, then moves the workspace to Community. Projects above the Community limit become read-only (oldest first) and stay fully viewable; nothing is deleted, and a re-upgrade restores editing. A payment-processor failure leaves the workspace unchanged.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Required. 8-128 chars, [a-zA-Z0-9_-]. A replay with the same key returns the stored response; the same key with a different payload returns 409 `conflict`. */
+                    "Idempotency-Key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["BillingDowngradeRequest"];
+                };
+            };
+            responses: {
+                /** @description The workspace is on Community. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingDowngradeResult"];
+                    };
+                };
+                /** @description Malformed workspace id, body or Idempotency-Key. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `workspace:admin`, wrong workspace, or not the OWNER (`details.reason: not_workspace_owner`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description No paid Cloud subscription (`no_active_subscription`); the downgrade is blocked (`plan_change_not_available`, `details.reason`: `seats_over_limit` | `cancellation_pending` | `checkout_open` | `payment_overdue`); or the consequences changed since the preview (`downgrade_preview_stale`, `details.preview` holds the fresh preview). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The body failed validation (`validation_failed`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor could not end the subscription (`upstream_error`). Nothing changed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor is not configured (`payment_processor_unavailable`). Nothing changed. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/workspaces/{id}/billing/invoices/{invoiceId}/pdf": {
@@ -10442,6 +11489,202 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{id}/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel the subscription at the end of the paid period
+         * @description Owner-only. Schedules the cancellation at the end of the period already paid; access and limits are unchanged until then, and the owner can resubscribe before that date with no new charge. A second cancel answers the same end date without calling the payment processor again. A payment-processor failure leaves the subscription unchanged. The cancellation that actually schedules it (this call or the Stripe webhook, whichever applies it first) sends the active workspace owners one email naming the end date, after the response; a second cancel sends none, and a failed or unconfigured send never fails the cancellation.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Required. 8-128 chars, [a-zA-Z0-9_-]. A replay with the same key returns the stored response; the same key with a different payload returns 409 `conflict`. */
+                    "Idempotency-Key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The cancellation is scheduled. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingCancelResult"];
+                    };
+                };
+                /** @description Malformed workspace id or Idempotency-Key. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `workspace:admin`, wrong workspace, or not the OWNER (`details.reason: not_workspace_owner`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description No paid Cloud subscription (`no_active_subscription`), or an unpaid renewal must be resolved first (`plan_change_not_available`, `details.reason: payment_overdue`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor could not schedule the cancellation or did not confirm it (`upstream_error`). Nothing changed locally. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor is not configured (`payment_processor_unavailable`). Nothing changed. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{id}/billing/subscription/resubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert a pending cancellation
+         * @description Owner-only. Available only while a cancellation is pending and the paid period has not ended. Reverts the cancellation with no new charge for the period already paid. After the period ends, a new upgrade applies instead.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Required. 8-128 chars, [a-zA-Z0-9_-]. A replay with the same key returns the stored response; the same key with a different payload returns 409 `conflict`. */
+                    "Idempotency-Key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The cancellation is reverted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingResubscribeResult"];
+                    };
+                };
+                /** @description Malformed workspace id or Idempotency-Key. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing `workspace:admin`, wrong workspace, or not the OWNER (`details.reason: not_workspace_owner`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description No paid Cloud subscription (`no_active_subscription`), or nothing to revert (`resubscribe_not_available`, `details.reason`: `no_pending_cancellation` | `period_ended`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor could not revert the cancellation (`upstream_error`). Nothing changed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The payment processor is not configured (`payment_processor_unavailable`). Nothing changed. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -11408,7 +12651,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate (resend) a workspace invite token
-         * @description Generates a new secret + extends expiry by 7 days. Clears any prior acceptance/revocation. Admin/owner only via RLS.
+         * @description Generates a new secret + extends expiry by 7 days. Clears a prior revocation; an accepted invite cannot be resent (409 `invite_already_accepted`). Admin/owner only via RLS.
          */
         post: {
             parameters: {
@@ -11451,6 +12694,24 @@ export interface paths {
                 };
                 /** @description Invite not found or no permission. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The invite was already accepted (`details.reason: invite_already_accepted`); nothing changes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Resending a revoked or expired invite would exceed the plan seat limit (`seat_limit_reached`). */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -11623,7 +12884,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed. */
+                /** @description Validation failed, or the workspace has no free seat on its effective plan (`code = seat_limit_reached`). A seat is an active member or a pending invite. The refusal carries `details = { reason, resource: "seats", plan, limit, used, is_owner, owners[{ user_id, email }] }`, read live on every attempt, and a message that names the owner for an admin. Resending an existing invite is never refused. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -11961,7 +13222,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a teammate from a workspace
-         * @description An Owner or Admin ends a teammate's membership in one all-or-nothing act: the membership row is deleted, the teammate's Personal Access Tokens scoped to this workspace are revoked, pending invites addressed to their email are revoked, every Bug assigned to them becomes unassigned, and a `member.removed` activity event is written. Authorship is preserved. The ladder: a caller may remove a target whose role does not outrank theirs (viewer < member < admin < owner), never themselves (use `DELETE /api/v1/workspaces/{id}/membership` to leave). Refusals are checked in this order: workspace visibility (404), caller role (403 `not_a_member`), self (409 `cannot_remove_self`), target membership (404, the same body as the first 404), ladder (403 `cannot_remove_owner`). Re-inviting is the only reversal.
+         * @description An Owner or Admin ends a teammate's membership in one all-or-nothing act: the membership row is deleted, the teammate's Personal Access Tokens scoped to this workspace are revoked, pending invites addressed to their email are revoked, every Bug assigned to them becomes unassigned, and a `member.removed` activity event is written. Authorship is preserved. The ladder: a caller may remove a target whose role does not outrank theirs (viewer < member < admin < owner), never themselves (use `DELETE /api/v1/workspaces/{id}/membership` to leave). Refusals are checked in this order: workspace visibility (404), caller role (403 `forbidden_role`), self (409 `cannot_remove_self`), target membership (404, the same body as the first 404), ladder (403 `cannot_remove_owner`). Re-inviting is the only reversal.
          */
         delete: {
             parameters: {
@@ -12003,7 +13264,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Any of: the caller is a Member or Viewer (`details.reason = not_a_member`); an Admin targets an Owner (`details.reason = cannot_remove_owner`); the Bearer PAT lacks the `workspace:admin` capability, is not bound to any workspace, or is bound to a DIFFERENT workspace than `{id}` (ADR-0006, identical whether `{id}` exists or not). */
+                /** @description Any of: the caller is a Member or Viewer (`details.reason = forbidden_role`); an Admin targets an Owner (`details.reason = cannot_remove_owner`); the Bearer PAT lacks the `workspace:admin` capability, is not bound to any workspace, or is bound to a DIFFERENT workspace than `{id}` (ADR-0006, identical whether `{id}` exists or not). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12034,7 +13295,92 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change a teammate's role
+         * @description An Owner or Admin changes a teammate's role between viewer, member and admin, in one all-or-nothing act that writes a `member.role_changed` activity event. Becoming a viewer unassigns every Bug of the teammate in this workspace. Personal Access Tokens are not revoked: the current role decides what a token may do, from the next request. The ladder is the removal ladder (viewer < member < admin < owner): an Owner row is never changeable and nobody changes their own role. Refusals are checked in this order: role value (422 `invalid_member_role`), workspace visibility (404), caller role (403 `not_an_admin`), self (409 `cannot_change_own_role`), target membership, suspended included (404, the same body as the first 404), Owner target (403 `cannot_change_owner_role`). Asking for the current role answers 200 with `changed: false` after every check passes.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description The teammate whose role changes. */
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["WorkspaceMemberRoleChangeRequest"];
+                };
+            };
+            responses: {
+                /** @description Changed, or already held (`changed: false`). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkspaceMemberRoleChangeResponse"];
+                    };
+                };
+                /** @description A path id is not a UUID. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Caller is not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Any of: the caller is a Member or Viewer (`details.reason = not_an_admin`); the target is an Owner (`details.reason = cannot_change_owner_role`); the Bearer PAT lacks the `workspace:admin` capability, is not bound to any workspace, or is bound to a DIFFERENT workspace than `{id}` (ADR-0006, identical whether `{id}` exists or not). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The workspace does not exist, is scheduled for deletion or is not visible to the caller, or the target is not an active member. Indistinguishable by design. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description `details.reason = cannot_change_own_role`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description `role` is missing or is not exactly one of viewer, member, admin (`details.reason = invalid_member_role`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/v1/workspaces/{id}/membership": {
@@ -13073,7 +14419,7 @@ export interface components {
                  * @description Machine-readable error code. Branch on this value, not on `message`.
                  * @enum {string}
                  */
-                code: "bad_request" | "validation_failed" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "idempotency_key_required" | "idempotency_key_invalid" | "rate_limited" | "ac_outside_user_story" | "module_outside_project_subtree" | "steps_position_invalid" | "slug_collision" | "chain_empty" | "chain_mismatch" | "chain_invalid" | "no_executable_steps" | "environment_invalid" | "test_outside_plan_project" | "file_too_large" | "unsupported_media_type" | "attachment_limit_exceeded" | "storage_unavailable" | "internal_error" | "upstream_error";
+                code: "bad_request" | "validation_failed" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "idempotency_key_required" | "idempotency_key_invalid" | "rate_limited" | "ac_outside_user_story" | "module_outside_project_subtree" | "steps_position_invalid" | "slug_collision" | "chain_empty" | "chain_mismatch" | "chain_invalid" | "no_executable_steps" | "environment_invalid" | "test_outside_plan_project" | "export_too_large" | "file_too_large" | "unsupported_media_type" | "attachment_limit_exceeded" | "storage_unavailable" | "internal_error" | "upstream_error";
                 /** @description Human-readable error description. */
                 message: string;
                 /** @description Optional structured details. For validation errors this is the ZodError issues array. */
@@ -13175,7 +14521,7 @@ export interface components {
             /** @description Opaque token for the next (older) page, or null when this is the last page. base64url — echo it back verbatim as `?cursor=`; never construct or parse one. */
             next_cursor: string | null;
         };
-        ActivityItem: components["schemas"]["ActivityItemModuleRenamed"] | components["schemas"]["ActivityItemModuleDescriptionUpdated"] | components["schemas"]["ActivityItemModuleMoved"] | components["schemas"]["ActivityItemModuleArchived"] | components["schemas"]["ActivityItemModuleRestored"] | components["schemas"]["ActivityItemAtcCreated"] | components["schemas"]["ActivityItemAtcUpdated"] | components["schemas"]["ActivityItemAtcArchived"] | components["schemas"]["ActivityItemAtcRestored"] | components["schemas"]["ActivityItemTestCreated"] | components["schemas"]["ActivityItemRunFinished"] | components["schemas"]["ActivityItemRunAborted"] | components["schemas"]["ActivityItemBugAssigned"] | components["schemas"]["ActivityItemBugReassigned"] | components["schemas"]["ActivityItemBugUnassigned"] | components["schemas"]["ActivityItemBugStatusChanged"] | components["schemas"]["ActivityItemMemberRemoved"] | components["schemas"]["ActivityItemJiraConnectionConnected"] | components["schemas"]["ActivityItemJiraConnectionChanged"] | components["schemas"]["ActivityItemJiraConnectionDisconnected"] | components["schemas"]["ActivityItemBugCorrected"] | components["schemas"]["ActivityItemMilestoneArchived"] | components["schemas"]["ActivityItemMilestoneRestored"] | components["schemas"]["ActivityItemTestRenamed"] | components["schemas"]["ActivityItemTestArchived"] | components["schemas"]["ActivityItemTestRestored"];
+        ActivityItem: components["schemas"]["ActivityItemModuleRenamed"] | components["schemas"]["ActivityItemModuleDescriptionUpdated"] | components["schemas"]["ActivityItemModuleMoved"] | components["schemas"]["ActivityItemModuleArchived"] | components["schemas"]["ActivityItemModuleRestored"] | components["schemas"]["ActivityItemAtcCreated"] | components["schemas"]["ActivityItemAtcUpdated"] | components["schemas"]["ActivityItemAtcArchived"] | components["schemas"]["ActivityItemAtcRestored"] | components["schemas"]["ActivityItemTestCreated"] | components["schemas"]["ActivityItemRunFinished"] | components["schemas"]["ActivityItemRunAborted"] | components["schemas"]["ActivityItemBugAssigned"] | components["schemas"]["ActivityItemBugReassigned"] | components["schemas"]["ActivityItemBugUnassigned"] | components["schemas"]["ActivityItemBugStatusChanged"] | components["schemas"]["ActivityItemMemberRemoved"] | components["schemas"]["ActivityItemMemberRoleChanged"] | components["schemas"]["ActivityItemJiraConnectionConnected"] | components["schemas"]["ActivityItemJiraConnectionChanged"] | components["schemas"]["ActivityItemJiraConnectionDisconnected"] | components["schemas"]["ActivityItemBugCorrected"] | components["schemas"]["ActivityItemMilestoneArchived"] | components["schemas"]["ActivityItemMilestoneRestored"] | components["schemas"]["ActivityItemTestRenamed"] | components["schemas"]["ActivityItemTestArchived"] | components["schemas"]["ActivityItemTestRestored"] | components["schemas"]["ActivityItemTestAutomationStatusChanged"];
         ActivityItemModuleRenamed: {
             /**
              * Format: uuid
@@ -13631,6 +14977,35 @@ export interface components {
             /** @enum {string|null} */
             removed_role: "viewer" | "member" | "admin" | "owner" | null;
         };
+        ActivityItemMemberRoleChanged: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace_member";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "member.role_changed";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadMemberRoleChanged"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadMemberRoleChanged: {
+            /** Format: uuid */
+            user_id: string | null;
+            /** @enum {string|null} */
+            previous_role: "viewer" | "member" | "admin" | null;
+            /** @enum {string|null} */
+            role: "viewer" | "member" | "admin" | null;
+        };
         ActivityItemJiraConnectionConnected: {
             /**
              * Format: uuid
@@ -13859,6 +15234,34 @@ export interface components {
         ActivityPayloadTestRestored: {
             title: string | null;
         };
+        ActivityItemTestAutomationStatusChanged: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "test";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "test.automation_status_changed";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadTestAutomationStatusChanged"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadTestAutomationStatusChanged: {
+            title: string | null;
+            /** @enum {string|null} */
+            from_status: "manual-only" | "candidate" | "automated" | null;
+            /** @enum {string|null} */
+            to_status: "manual-only" | "candidate" | "automated" | null;
+        };
         SendDigestResponse: {
             /** @description Distinct recipients with at least one eligible unread notification. */
             eligible_users: number;
@@ -13907,7 +15310,10 @@ export interface components {
             priority: "Critical" | "High" | "Medium" | "Low" | null;
             /** @description Monotonic per ATC. Starts at 1, +1 per edit. */
             version: number;
-            /** @enum {string} */
+            /**
+             * @description The ATC's latest Run result, the value the workbench shows: `unrun` when no Run holds the ATC. Never the stored column, which has no writer.
+             * @enum {string}
+             */
             status: "pass" | "fail" | "blocked" | "skipped" | "running" | "unrun";
             tags: string[];
             /** Format: date-time */
@@ -14140,7 +15546,10 @@ export interface components {
             title: string;
             /** @enum {string} */
             layer: "UI" | "API" | "Unit";
-            /** @enum {string} */
+            /**
+             * @description BK-2486 — the ATC's latest Run result: the Run that started last, the last position of a repeated ATC, `running` while that Run is open, `unrun` when no Run holds the ATC. Never the stored column, which has no writer.
+             * @enum {string}
+             */
             status: "pass" | "fail" | "blocked" | "skipped" | "running" | "unrun";
             /** @description Slash-separated module breadcrumb. */
             module_path: string;
@@ -14224,6 +15633,14 @@ export interface components {
              * @example qa.user@example.com
              */
             email: string;
+        };
+        SignOutResponse: {
+            /** @description How many tokens this call revoked. Always 0 when `revoke_pats` is not `true`; also 0 when there was nothing active to revoke. */
+            revoked_pats: number;
+        };
+        SignOutBody: {
+            /** @description When `true`, revoke every active personal access token of the caller (not revoked and not expired, any workspace or none) and end every session of the caller on every device. When omitted or `false`, end only the calling session and leave every token untouched. Must be a JSON boolean: a string such as `"false"`, a number or `null` is 422. */
+            revoke_pats?: boolean;
         };
         SigninResponse: {
             user: {
@@ -14409,6 +15826,8 @@ export interface components {
         };
         BugListItem: components["schemas"]["Bug"] & {
             assignee: components["schemas"]["BugAssignee"];
+            /** @description BK-2098 — the content version, bumped only by an effective correction or a bulk severity change. Send it back as the item `version` of POST /api/v1/bugs/bulk-edit so a stale severity edit is refused. */
+            content_version: number;
         };
         /** @description Resolved display info for `assignee_user_id`, or null when unassigned. */
         BugAssignee: {
@@ -14501,6 +15920,79 @@ export interface components {
         BugStatusTransitionBody: {
             /** @enum {string} */
             status: "open" | "in_progress" | "resolved" | "closed";
+        };
+        BugBulkEditReport: {
+            dry_run: boolean;
+            /** @enum {string} */
+            field: "status" | "severity";
+            /** @description Distinct Bugs processed (a repeated id counts once). */
+            requested: number;
+            /** @description With `dry_run`, how many WOULD change. */
+            changed: number;
+            /** @description Already held the requested value: a success, no version bump, no event, no notification. */
+            unchanged: number;
+            refused: number;
+            outcomes: components["schemas"]["BugBulkEditOutcome"][];
+        };
+        BugBulkEditOutcome: {
+            /** Format: uuid */
+            bug_id: string;
+            /** @description `null` when `not_found`. */
+            title: string | null;
+            /** @enum {string} */
+            outcome: "changed" | "unchanged" | "refused";
+            /**
+             * @description Set only when `outcome` is `refused`.
+             * @enum {string|null}
+             */
+            reason: "stale_version" | "status_transition_skipped" | "status_transition_backward" | "not_found" | "write_failed" | null;
+            /**
+             * @description The Bug's status after the call, or the status it would have for a dry run. `null` when `not_found`.
+             * @enum {string|null}
+             */
+            status: "open" | "in_progress" | "resolved" | "closed" | null;
+            /**
+             * @description The Bug's severity after the call, or the severity it would have for a dry run. `null` when `not_found`.
+             * @enum {string|null}
+             */
+            severity: "P1" | "P2" | "P3" | "P4" | null;
+            /** @description The Bug's `content_version` after the call, or the one it would have for a dry run. `null` when `not_found`. */
+            version: number | null;
+        };
+        BugBulkEditRequest: {
+            /** Format: uuid */
+            project_id: string;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @default null */
+                version: number | null;
+            }[];
+            /** @default false */
+            dry_run: boolean;
+            /** @enum {string} */
+            field: "status";
+            change: {
+                /** @enum {string} */
+                status: "open" | "in_progress" | "resolved" | "closed";
+            };
+        } | {
+            /** Format: uuid */
+            project_id: string;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @default null */
+                version: number | null;
+            }[];
+            /** @default false */
+            dry_run: boolean;
+            /** @enum {string} */
+            field: "severity";
+            change: {
+                /** @enum {string} */
+                severity: "P1" | "P2" | "P3" | "P4";
+            };
         };
         ProjectEnvironmentRenameResponse: {
             environment: {
@@ -15093,6 +16585,22 @@ export interface components {
              */
             parent_module_id?: string;
         };
+        ProjectRepositorySettingsResponse: {
+            repository_settings: components["schemas"]["ProjectRepositorySettings"];
+        };
+        ProjectRepositorySettings: {
+            /** @description An https URL with no credentials, trimmed. Null when never configured or cleared. */
+            repository_url: string | null;
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        ProjectRepositorySettingsPutResponse: {
+            repository_settings: components["schemas"]["ProjectRepositorySettings"];
+        };
+        ProjectRepositorySettingsPutBody: {
+            /** @description An https URL with no credentials, or null (and an empty or whitespace-only string) to clear it. */
+            repository_url: string | null;
+        };
         RunReportPage: {
             /** @description The page, ordered newest first (started_at desc, id desc). */
             items: components["schemas"]["RunReportItem"][];
@@ -15449,6 +16957,24 @@ export interface components {
             pipeline_name: string | null;
             /** @description BK-1995 — the http(s) link to the pipeline run reported with the run; null when none was reported. */
             pipeline_url: string | null;
+            /** @description BK-226 — the CI results file the run was created from; null for every run not created by an upload. */
+            report?: {
+                /** @description The name of the uploaded CI results file. */
+                file_name: string;
+                /** @description How many `testcase` entries the report held (1..1000). */
+                entry_count: number;
+                /** @description How many entries had no matching chain step. */
+                unmapped_count: number;
+                /** @description Every entry beyond the chain length, kept on the run and linked to no step. */
+                unmapped: {
+                    /** @description The entry position in the report, 1-based, in document order. */
+                    index: number;
+                    name: string;
+                    classname: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "block";
+                }[];
+            } | null;
             /** @description Snapshot of the Test title at start. */
             test_title: string;
             version: number;
@@ -15765,6 +17291,63 @@ export interface components {
              */
             result: "pass" | "fail" | "block";
         };
+        RunUploadPreview: {
+            test: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            environment: string;
+            file_name: string;
+            entry_count: number;
+            /** @description The chain length of the Test. */
+            step_count: number;
+            /** @description Entry i on chain step i, for every step an entry reached. */
+            mapped: {
+                position: number;
+                step_title: string;
+                entry: components["schemas"]["RunUploadPreviewEntry"];
+            }[];
+            /** @description Chain steps no entry reached; recorded as blocked. */
+            gaps: {
+                position: number;
+                step_title: string;
+            }[];
+            /** @description Entries beyond the chain length; kept on the run, linked to no step. */
+            unmapped: components["schemas"]["RunUploadPreviewEntry"][];
+            /**
+             * @description passed only when every chain step passed.
+             * @enum {string}
+             */
+            verdict: "passed" | "failed";
+            totals: {
+                passed: number;
+                failed: number;
+                skipped: number;
+                gaps: number;
+                unmapped: number;
+            };
+            duration_seconds: number;
+            /** @description true when there are unmapped entries: the upload then needs `acknowledge_unmapped=true`. */
+            requires_acknowledgement: boolean;
+            /** @description Pass it as `preview_fingerprint` to the upload so it refuses to record anything else than this preview. */
+            fingerprint: string;
+        };
+        RunUploadPreviewEntry: {
+            /** @description Position of the entry in the report, 1-based. */
+            index: number;
+            name: string;
+            classname: string;
+            /**
+             * @description `failure` and `error` are fail, `skipped` is block, anything else is pass.
+             * @enum {string}
+             */
+            result: "pass" | "fail" | "block";
+            /** @enum {string} */
+            outcome: "passed" | "failed" | "errored" | "skipped";
+            /** @description The failure, error or skip message, at most 2000 characters; stored as the note of the first step of its chain step. */
+            message: string | null;
+        };
         SearchPageResponse: {
             /** @description Matches across all six entity types. The RPC caps each GROUP at 5 rows regardless of `limit`, so a broad query returns at most 5 ATCs, 5 Tests, 5 Projects, and so on. */
             data: components["schemas"]["SearchResultItem"][];
@@ -15952,6 +17535,7 @@ export interface components {
              * @description Set when this chain step points at an archived ATC (BK-571). The step stays in the chain.
              */
             archived_at: string | null;
+            /** @description The ATC's latest Run result (`pass`, `fail`, `blocked`, `skipped`, `running`, `unrun`), the value the workbench shows. Never the stored column, which has no writer. */
             status: string;
             steps: components["schemas"]["ChainedStep"][];
             assertions: components["schemas"]["ChainedAssertion"][];
@@ -16026,6 +17610,44 @@ export interface components {
         TestTagsBody: {
             /** @description The COMPLETE new tag set — assigning replaces the whole set; an empty array clears all tags. Reserved tags (smoke/sanity/regression) are lowercased; custom tags preserve casing. Server normalizes (trim, dedupe) and rejects commas, >50 chars, or >20 tags. */
             tags: string[];
+        };
+        TestBulkEditReport: {
+            dry_run: boolean;
+            /** @enum {string} */
+            mode: "add" | "remove";
+            /** @description Distinct Tests processed (a repeated id counts once). */
+            requested: number;
+            /** @description With `dry_run`, how many WOULD change. */
+            changed: number;
+            /** @description Already held (add) or already lacked (remove) every tag: a success, no version bump, no event. */
+            unchanged: number;
+            refused: number;
+            outcomes: components["schemas"]["TestBulkEditOutcome"][];
+        };
+        TestBulkEditOutcome: {
+            /** Format: uuid */
+            test_id: string;
+            /** @enum {string} */
+            outcome: "changed" | "unchanged" | "refused";
+            /**
+             * @description Set only when `outcome` is `refused`.
+             * @enum {string|null}
+             */
+            reason: "not_found" | "archived" | "tags_limit_exceeded" | "write_failed" | null;
+            /** @description The Test's tags after the call, or the tags it would have for a dry run. `null` when `not_found`, and when `write_failed` struck before the Test could be read. */
+            tags: string[] | null;
+            /** @description The Test's version after the call, or the version it would have for a dry run. `null` when `tags` is. */
+            version: number | null;
+        };
+        TestBulkEditRequest: {
+            test_ids: string[];
+            /** @enum {string} */
+            mode: "add" | "remove";
+            tags: string[];
+            /** @default false */
+            dry_run: boolean;
+            /** Format: uuid */
+            workspace_id?: string;
         };
         Test: {
             /** Format: uuid */
@@ -16216,6 +17838,64 @@ export interface components {
             /** @description ISO 3166-1 alpha-2, normalised to upper case. */
             country: string;
         };
+        BillingDowngradePreview: {
+            workspace_name: string;
+            /** @enum {string} */
+            current_plan: "cloud";
+            /** @enum {string} */
+            target_plan: "community";
+            projects: {
+                in_use: number;
+                limit: number;
+                /** @description The projects that become read-only, oldest first (`created_at`, then `id`). Empty when the workspace is within the Community limit. Nothing is deleted. */
+                read_only: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+            };
+            seats: {
+                /** @description Active members only. */
+                in_use: number;
+                limit: number;
+                /** @description The most recently joined non-owner members beyond the Community seat cap. Non-empty blocks the downgrade until the owner removes members. */
+                over_limit: {
+                    /** Format: uuid */
+                    user_id: string;
+                    email: string | null;
+                }[];
+            };
+            retention: {
+                /** @description Age in days of the oldest run, or `null` with no runs. */
+                current_days: number | null;
+                /** @description The Community retention window. Older runs stay stored and viewable. */
+                target_days: number | null;
+            };
+            /**
+             * @description Why the downgrade cannot be confirmed right now, or `null`.
+             * @enum {string|null}
+             */
+            blocked_reason: "seats_over_limit" | "cancellation_pending" | "checkout_open" | "payment_overdue" | null;
+            /** @description Fingerprint of every consequence shown (read-only projects, seats, retention). The confirm must send it back. */
+            preview_token: string;
+        };
+        BillingDowngradeResult: {
+            /** @enum {string} */
+            status: "downgraded";
+            /** @enum {string} */
+            plan: "community";
+            read_only_projects: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+        };
+        BillingDowngradeRequest: {
+            /** @enum {string} */
+            target_plan: "community";
+            /** @description The `preview_token` of the preview the owner confirmed. When the live consequences differ, the answer is `downgrade_preview_stale`. */
+            preview_token: string;
+        };
         BillingInvoiceList: {
             data: components["schemas"]["BillingInvoice"][];
             has_more: boolean;
@@ -16315,6 +17995,15 @@ export interface components {
                 } | null;
                 /** @description `true` only once a replacement payment method was confirmed after the failure. */
                 retry_available: boolean;
+                /** @description BK-233 — `false` once the subscription ended (downgraded or cancelled at period end); the customer, card summary and invoices stay. */
+                has_subscription: boolean;
+                /** @description BK-233 — `true` while a cancellation is pending: Cloud limits hold until `current_period_end`, then the workspace moves to Community. */
+                cancel_at_period_end: boolean;
+                /**
+                 * Format: date-time
+                 * @description BK-233 — the end of the period already paid (UTC), or `null` when unknown.
+                 */
+                current_period_end: string | null;
             } | null;
             /** @description BK-230 — the Cloud workspace's real purchased seat count (set at checkout completion). `null` for Community/Enterprise, or a Cloud workspace predating this column — `lib/billing/plan-tiers.ts`'s `effectiveSeatLimit()` falls back to the tier's flat `seatLimit` in that case. This is the workspace's ACTUAL seat cap; `PLAN_TIERS.cloud.seatLimit` (25) is only the plan's maximum purchasable quantity. */
             purchased_seats: number | null;
@@ -16324,6 +18013,30 @@ export interface components {
             project_count: number;
             /** @description Age in days of the workspace's oldest run (`now() - min(runs.created_at)`), or `null` when the workspace has no runs. This reports how much of the plan's retention WINDOW is in use — nothing in this product prunes runs, so this figure is never a countdown to deletion. */
             oldest_run_age_days: number | null;
+            /** @description BK-233 — projects over the EFFECTIVE plan's project limit, oldest first. They stay fully viewable; every write to them answers 422 `project_read_only`. Empty for a workspace within its limit. */
+            read_only_projects: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+        };
+        BillingCancelResult: {
+            /** @enum {string} */
+            status: "cancel_scheduled";
+            /**
+             * Format: date-time
+             * @description The end of the period already paid (UTC). Cloud limits hold until then; the workspace then moves to Community.
+             */
+            ends_at: string | null;
+        };
+        BillingResubscribeResult: {
+            /** @enum {string} */
+            status: "resumed";
+            /**
+             * Format: date-time
+             * @description When the subscription renews (UTC).
+             */
+            renews_at: string | null;
         };
         WorkspaceBugs: {
             /** @description At most `limit` defects, most severe first, then most recently filed. */
@@ -16629,6 +18342,28 @@ export interface components {
             unassigned_bug_count: number;
             /** @description Pending invites addressed to the removed teammate's email that were revoked. */
             revoked_invite_count: number;
+        };
+        WorkspaceMemberRoleChangeResponse: {
+            /** Format: uuid */
+            user_id: string;
+            /**
+             * @description The role the teammate held when the change was written (after the row lock), which can differ from what the caller saw.
+             * @enum {string}
+             */
+            previous_role: "viewer" | "member" | "admin";
+            /** @enum {string} */
+            role: "viewer" | "member" | "admin";
+            /** @description false when the teammate already held `role`: nothing was written and no activity event was recorded. */
+            changed: boolean;
+            /** @description Bugs of this workspace that were assigned to the teammate and are now unassigned (only when the new role is viewer; each one records a bug.unassigned activity event). */
+            unassigned_bug_count: number;
+        };
+        WorkspaceMemberRoleChangeRequest: {
+            /**
+             * @description The new role. `owner` is never accepted: the Owner role is neither granted nor taken away here.
+             * @enum {string}
+             */
+            role: "viewer" | "member" | "admin";
         };
         WorkspaceLeaveResponse: {
             /** Format: uuid */

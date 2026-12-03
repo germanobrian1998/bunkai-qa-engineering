@@ -1,6 +1,6 @@
 import type { ApiFixture } from '@ApiFixture';
 
-import type { ExpectedRunAtc, ExpectedRunStep, IsolatedArena, PlanFigureSeed, RunHistorySeed, SeededRun, SeededTest, TestLifecycleArena } from '@data/types';
+import type { ClosedRunRecipe, ExpectedRunAtc, ExpectedRunStep, IsolatedArena, PlanFigureSeed, RunHistorySeed, SeededClosedRun, SeededRun, SeededTest, TestLifecycleArena } from '@data/types';
 import { PLAN_FIGURES_CLOSE, PLAN_TEARDOWN, RUN_ABORT_TEARDOWN, TEST_LIFECYCLE_FIXTURE } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { TestContext } from '@TestContext';
@@ -37,15 +37,16 @@ export class TestSeedSteps extends TestContext {
   private readonly createdModules: CreatedModule[] = [];
   private readonly createdRuns: CreatedRun[] = [];
   private readonly environments = new Map<string, string>();
+  private readonly atcTitles = new Map<string, string>();
 
   constructor() {
     super();
   }
 
-  async seedTest(args: { api: ApiFixture, arena: TestLifecycleArena, chainLength?: number, atcIds?: string[] }): Promise<SeededTest> {
+  async seedTest(args: { api: ApiFixture, arena: TestLifecycleArena, chainLength?: number, atcIds?: string[], title?: string }): Promise<SeededTest> {
     const { api, arena, chainLength = 1, atcIds } = args;
     const [, created] = await api.tests.createTest({
-      title: DataFactory.createTestTitle(),
+      title: args.title ?? DataFactory.createTestTitle(),
       atcIds: atcIds ?? Array.from({ length: chainLength }).map(() => arena.atcId),
       workspaceId: arena.workspaceId,
     });
@@ -173,20 +174,24 @@ export class TestSeedSteps extends TestContext {
     return started.run.id;
   }
 
-  async seedIsolatedModule(args: { api: ApiFixture, arena: TestLifecycleArena, atcCount?: number }): Promise<IsolatedArena> {
+  async seedIsolatedModule(args: { api: ApiFixture, arena: TestLifecycleArena, atcCount?: number, stepCounts?: number[] }): Promise<IsolatedArena> {
     const { api, arena, atcCount = 1 } = args;
+    const stepCounts = args.stepCounts ?? Array.from({ length: atcCount }).map(() => undefined);
     const [, module] = await api.structure.createModule({ projectId: arena.project.id, name: DataFactory.createIsolatedName() });
     this.createdModules.push({ api, id: module.module.id });
     const [, story] = await api.structure.createUserStory({ moduleId: module.module.id, title: DataFactory.createIsolatedName() });
     const [, criterion] = await api.structure.createAcceptanceCriterion({ userStoryId: story.user_story.id, title: DataFactory.createIsolatedName() });
     const atcIds: string[] = [];
-    for (let created = 0; created < atcCount; created++) {
+    for (const stepCount of stepCounts) {
+      const title = DataFactory.createIsolatedName();
       const [, atc] = await api.atcs.createAtc(DataFactory.createAtcPayload({
-        title: DataFactory.createIsolatedName(),
+        title,
         moduleId: module.module.id,
         userStoryId: story.user_story.id,
         acceptanceCriterionIds: [criterion.acceptance_criterion.id],
+        stepCount,
       }));
+      this.atcTitles.set(atc.atc.id, title);
       atcIds.push(atc.atc.id);
     }
     return {
@@ -194,6 +199,95 @@ export class TestSeedSteps extends TestContext {
       moduleId: module.module.id,
       userStoryId: story.user_story.id,
       atcIds,
+    };
+  }
+
+  private createdAtcTitle(args: { atcId: string, arena: TestLifecycleArena }): string {
+    const title = this.atcTitles.get(args.atcId) ?? (args.atcId === args.arena.atcId ? TEST_LIFECYCLE_FIXTURE.atcTitle : undefined);
+    if (title === undefined) {
+      throw new Error(`fixture broken: ATC ${args.atcId} was not created by this seed`);
+    }
+    return title;
+  }
+
+  async seedClosedRun(args: {
+    api: ApiFixture
+    arena: TestLifecycleArena
+    recipe: ClosedRunRecipe
+    runner?: ApiFixture
+  }): Promise<SeededClosedRun> {
+    const { api, arena, recipe } = args;
+    const runner = args.runner ?? api;
+    const testTitle = DataFactory.createTestTitle();
+    const test = await this.seedTest({ api, arena, atcIds: recipe.atcIds, title: testTitle });
+    const environmentId = await this.ensureEnvironment({ api, projectId: arena.project.id });
+    const [, started] = await runner.runs.startRun({
+      testId: test.id,
+      environmentId,
+      executorMode: recipe.executor?.mode,
+      ci: recipe.executor?.ci,
+    });
+    const { run } = started;
+    const pending: CreatedRun = { api: runner, id: run.id };
+    this.createdRuns.push(pending);
+    for (const [atcIndex, marks] of recipe.steps.entries()) {
+      for (const [stepIndex, mark] of marks.entries()) {
+        if (mark.status !== 'pending') {
+          await runner.runs.markStep({
+            runId: run.id,
+            stepId: run.atcs[atcIndex].steps[stepIndex].id,
+            status: mark.status,
+            note: mark.note,
+            evidenceUrl: mark.evidenceUrl,
+          });
+        }
+      }
+    }
+    if (recipe.close.kind === 'finish') {
+      await runner.runs.finishRun({ runId: run.id, verdict: recipe.close.verdict });
+    }
+    else {
+      await runner.runs.abortRun({ runId: run.id, reason: recipe.close.reason });
+    }
+    this.createdRuns.splice(this.createdRuns.indexOf(pending), 1);
+    return {
+      runId: run.id,
+      testId: test.id,
+      testTitle,
+      atcTitles: recipe.atcIds.map(atcId => this.createdAtcTitle({ atcId, arena })),
+      environmentId,
+      environmentName: TEST_LIFECYCLE_FIXTURE.environmentName,
+      projectSlug: arena.project.slug,
+      workspaceId: arena.workspaceId,
+    };
+  }
+
+  async seedSubmittedRun(args: {
+    api: ApiFixture
+    runner: ApiFixture
+    arena: TestLifecycleArena
+    evidenceUrls: string[]
+  }): Promise<SeededClosedRun> {
+    const { api, runner, arena, evidenceUrls } = args;
+    const testTitle = DataFactory.createTestTitle();
+    const test = await this.seedTest({ api, arena, chainLength: 1, title: testTitle });
+    const environmentId = await this.ensureEnvironment({ api, projectId: arena.project.id });
+    const [, submitted] = await runner.runs.submitRun({
+      testId: test.id,
+      environment: TEST_LIFECYCLE_FIXTURE.environmentName,
+      verdict: 'passed',
+      results: ['pass'],
+      evidenceUrls,
+    });
+    return {
+      runId: submitted.run.id,
+      testId: test.id,
+      testTitle,
+      atcTitles: [this.createdAtcTitle({ atcId: arena.atcId, arena })],
+      environmentId,
+      environmentName: TEST_LIFECYCLE_FIXTURE.environmentName,
+      projectSlug: arena.project.slug,
+      workspaceId: arena.workspaceId,
     };
   }
 

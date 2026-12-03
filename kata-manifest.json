@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-11-29T21:54:34.088Z",
+  "generatedAt": "2026-12-03T14:35:37.017Z",
   "components": {
     "api": [
       {
@@ -100,37 +100,72 @@
           {
             "id": "BK-1974",
             "method": "readReportIsolatedToProject",
-            "line": 176
+            "line": 247
           },
           {
             "id": "BK-1975",
             "method": "readReportWithConsistentTotals",
-            "line": 203
+            "line": 274
           },
           {
             "id": "BK-1982",
             "method": "readReportWithScopedToken",
-            "line": 225
+            "line": 296
           },
           {
             "id": "BK-1983",
             "method": "probeReportParameters",
-            "line": 267
+            "line": 338
           },
           {
             "id": "BK-2158",
             "method": "refuseRunFromArchivedTest",
-            "line": 302
+            "line": 373
           },
           {
             "id": "BK-2178",
             "method": "holdRunReadsAfterArchive",
-            "line": 315
+            "line": 386
           },
           {
             "id": "BK-2776",
             "method": "refuseReportWithoutValidCredential",
-            "line": 251
+            "line": 322
+          },
+          {
+            "id": "BK-2883",
+            "method": "readJunitWithRunStructure",
+            "line": 400
+          },
+          {
+            "id": "BK-2884",
+            "method": "readJunitWithStepVerdicts",
+            "line": 426
+          },
+          {
+            "id": "BK-2891",
+            "method": "readJunitWithEscapedText",
+            "line": 458
+          },
+          {
+            "id": "BK-2895",
+            "method": "readJunitWithoutPrivateData",
+            "line": 477
+          },
+          {
+            "id": "BK-2896",
+            "method": "readJunitAsAllowedCaller",
+            "line": 491
+          },
+          {
+            "id": "BK-2897",
+            "method": "refuseJunitToCaller",
+            "line": 503
+          },
+          {
+            "id": "BK-2904",
+            "method": "roundTripJunitThroughUpload",
+            "line": 523
           }
         ]
       },
@@ -310,7 +345,17 @@
           {
             "id": "BK-2147",
             "method": "readPastRunInFull",
-            "line": 26
+            "line": 29
+          },
+          {
+            "id": "BK-2877",
+            "method": "expectDownloadOfferedAfterCompare",
+            "line": 57
+          },
+          {
+            "id": "BK-2880",
+            "method": "downloadReportAndConfirmByName",
+            "line": 69
           }
         ]
       },
@@ -460,10 +505,12 @@
       "relativePath": "tests/components/steps/TestSeedSteps.ts",
       "methods": [
         "ensureEnvironment",
+        "seedClosedRun",
         "seedInState",
         "seedIsolatedModule",
         "seedPlanFigures",
         "seedRunHistory",
+        "seedSubmittedRun",
         "seedTest",
         "seedWithHistory",
         "startRunningRun",
@@ -473,7 +520,7 @@
   ],
   "summary": {
     "totalComponents": 22,
-    "totalATCs": 46,
+    "totalATCs": 55,
     "apiComponents": 12,
     "uiComponents": 10,
     "stepsModules": 6
