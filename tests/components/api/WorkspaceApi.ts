@@ -206,7 +206,7 @@ export class WorkspaceApi extends ApiBase {
    *
    * Fixed assertions:
    * - status 403
-   * - error.details.reason === 'not_a_member' (not 'missing_capability', not 409 cannot_remove_self)
+   * - error.details.reason === 'forbidden_role' (not 'not_a_member', not 'missing_capability', not 409 cannot_remove_self)
    * - the roster is unchanged (same user ids and roles)
    *
    * @param args - Workspace and the target user id (the caller's own id for self rows)
@@ -225,7 +225,7 @@ export class WorkspaceApi extends ApiBase {
     );
 
     expect(response.status()).toBe(403);
-    expect(this.readReason(body)).toBe('not_a_member');
+    expect(this.readReason(body)).toBe('forbidden_role');
 
     const [rosterResponse, after] = await this.listMembers(workspaceId);
     expect(rosterResponse.status()).toBe(200);
