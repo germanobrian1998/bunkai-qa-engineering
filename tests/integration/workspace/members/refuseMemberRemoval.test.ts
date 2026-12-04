@@ -63,7 +63,7 @@ test.describe('BK-572: Member removal is refused below the ladder', () => {
   for (const { caller, target, fixme } of rows) {
     const define = fixme ? test.fixme.bind(test) : test;
     define(
-      `BK-1665: should refuse with 403 not_a_member when a ${caller} removes ${target}`,
+      `BK-1665: should refuse with 403 forbidden_role when a ${caller} removes ${target}`,
       { tag: ['@high', '@regression'], annotation: fixme ? { type: 'fixme', description: FIXME_REASON } : [] },
       async () => {
         const before = await steps.takeSnapshot(fx);
