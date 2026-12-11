@@ -24,6 +24,7 @@ import pc from 'picocolors';
 import { checkAgentCompatibility, repairAgentSurfaces, SHADOWING_COMMANDS_BACKUP_DIR, SKILLS_ALIAS_DEFERRED_MARKER } from './lib/agent-compatibility.ts';
 import { applyInsertions, changedDefaults, describeChangedDefault, isMaintainerCopy, isSchemaOwner, planInsertions, projectDelta, SCHEMA_FILE, SCHEMA_SOURCE } from './lib/agents-schema.ts';
 import { BOILERPLATE_TEST_PATHS, BOILERPLATE_TEST_PATTERNS } from './lib/boilerplate-only.ts';
+import { applyEddWorkflowPlan, EDD_WORKFLOW_FILES, eddWorkflowFindings, planEddWorkflowRefresh, readEddWorkflowVersions } from './lib/edd-workflow-versions.ts';
 import { declaredHarnesses, isUnderAny, unusedHarnessPaths } from './lib/harness-selection.ts';
 import * as tui from './lib/tui';
 import { startUpdaterUi } from './lib/ui/updater-run.ts';
@@ -194,7 +195,7 @@ const ENV_SCHEMA_FILES = ['.env.schema', '.env.core.schema'];
 const CODEX_FRAMEWORK_FILES = ['hooks.json'];
 const PI_ADAPTER_FILES = ['agentic-qa.js'];
 const PI_CONFIG_FILES = ['mcp.json'];
-export const EDD_WORKFLOW_FILES = ['evidence.yml', 'evidence-push.yml', 'edd-promotion.yml'];
+export { EDD_WORKFLOW_FILES };
 const CLAUDE_ROOT_CONFIG_FILES = ['settings.json'];
 // The framework helpers under `tests/utils/`: pure logic every project runs as
 // is (outcome classes, the known-defect marker, the Xray JSON body) plus their
@@ -532,6 +533,13 @@ REPORTE DE PARIDAD (al final de cada corrida, incluido --dry-run):
   estructura: fila "informational" cuando upstream agrego claves, ninguna fila
   por valores distintos. Las claves de package.json que se mantienen locales
   ganan una fila cada una.
+  Los workflows de EDD (.github/workflows: ${EDD_WORKFLOW_FILES.join(', ')})
+  se actualizan solos cuando la copia del proyecto es una version upstream sin
+  editar (lista en cli/lib/edd-workflow-versions.json); uno que falta se
+  entrega; uno editado se conserva con una fila que dice como tomar upstream;
+  una ruta en updater.protected_paths nunca se toca. El environment
+  edd-judge, las variables y el secreto de la GitHub App del juez son del
+  proyecto: bun sync no toca la configuracion de GitHub (ver INSTALLER.md).
   Una corrida que no aplica nada deja el arbol byte-identico (el lock no se
   reescribe solo para cambiar la fecha). Un abort (arbol sucio, lock corrupto,
   clone fallido, migracion o self-update rechazados) termina en "Abortado." y
@@ -742,8 +750,9 @@ interface RunFacts {
   /** Rows about the instruction sections: the `agent-project.md` stub delivery and a pre-split AGENTS.md. */
   instructionRows: InstructionRowInput[]
   parity: { findings: ParityFinding[], report: ParityReport } | null
+  eddWorkflows: Omit<ParityFinding, 'id'>[]
 }
-const runFacts: RunFacts = { compat: null, envNewKeys: [], migration: null, migrationPlanned: false, aliasDeferred: false, shadowingCommandsMoved: [], gates: [], gatesSkippedReason: null, promptKept: false, pbiCache: null, allowListAdded: [], denyListAdded: [], denyListDeclined: [], hooksAdded: [], hooksDeclined: [], hooksSkipped: [], settingsDuplicatesFolded: [], doctrineDebt: null, instructionRows: [], parity: null };
+const runFacts: RunFacts = { compat: null, envNewKeys: [], migration: null, migrationPlanned: false, aliasDeferred: false, shadowingCommandsMoved: [], gates: [], gatesSkippedReason: null, promptKept: false, pbiCache: null, allowListAdded: [], denyListAdded: [], denyListDeclined: [], hooksAdded: [], hooksDeclined: [], hooksSkipped: [], settingsDuplicatesFolded: [], doctrineDebt: null, instructionRows: [], parity: null, eddWorkflows: [] };
 
 // --- ENV-VAR DRIFT DETECTION (afterApply hook) ---
 //
@@ -1333,12 +1342,57 @@ export function eddWorkflowsDelivered(summary: Pick<RunSummary, 'applied'>): str
   return summary.applied.map(a => a.entry.path).filter(p => wanted.has(p));
 }
 
-function makeEddWorkflowsHook(sink: ReportSink): (summary: RunSummary) => Promise<void> {
+function makeEddWorkflowsHook(sink: ReportSink, dryRun: boolean, watchlist: readonly ProtectedWatchEntry[]): (summary: RunSummary) => Promise<void> {
   return async (summary: RunSummary): Promise<void> => {
-    for (const p of eddWorkflowsDelivered(summary)) {
-      sink.step(`EDD: delivered ${p} because it was missing; bun sync never overwrites it once it exists.`);
+    const root = process.cwd();
+    const plan = planEddWorkflowRefresh({
+      root,
+      upstreamDir: UPSTREAM_DIR,
+      files: EDD_WORKFLOW_FILES,
+      protectedPaths: watchlist.map(e => e.path),
+      versions: readEddWorkflowVersions(UPSTREAM_DIR),
+    });
+    if (!dryRun) { applyEddWorkflowPlan(plan, root, UPSTREAM_DIR); }
+    const prefix = dryRun ? '[dry-run] ' : '';
+    const delivered = [...new Set([...eddWorkflowsDelivered(summary), ...plan.filter(e => e.action === 'missing').map(e => e.path)])];
+    for (const p of delivered) {
+      sink.step(`${prefix}EDD: ${p} ${dryRun ? 'would be delivered' : 'delivered'} because it was missing.`);
     }
+    for (const e of plan.filter(entry => entry.action === 'refresh')) {
+      sink.step(`${prefix}EDD: ${e.path} ${dryRun ? 'would be refreshed' : 'refreshed'} to upstream (the copy was an unedited upstream version).`);
+    }
+    for (const e of plan.filter(entry => entry.action === 'edited')) {
+      sink.warn(`EDD: ${e.path} has local edits: kept; see its row in the parity report.`);
+    }
+    runFacts.eddWorkflows = eddWorkflowFindings(plan, delivered, root, UPSTREAM_DIR);
   };
+}
+
+export interface EddContractRun { status: number | null, output: string, error?: string }
+
+export function runEddContract(cwd: string): EddContractRun {
+  const res = spawnSync('bun', ['scripts/edd.ts', 'contract'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+  const output = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim();
+  if (res.error) {
+    const code = (res.error as NodeJS.ErrnoException).code;
+    return { status: res.status, output, error: code === 'ETIMEDOUT' ? 'timed out after 60s' : res.error.message };
+  }
+  if (res.status === null) { return { status: null, output, error: `killed by ${res.signal ?? 'a signal'}` }; }
+  return { status: res.status, output };
+}
+
+export function reportEddContract(cwd: string, sink: ReportSink, run: (cwd: string) => EddContractRun = runEddContract): void {
+  if (!fs.existsSync(path.join(cwd, 'scripts', 'edd.ts')) || !fs.existsSync(path.join(cwd, SCHEMA_SOURCE))) { return; }
+  const result = run(cwd);
+  if (result.error !== undefined || result.status === null) {
+    sink.warn(`Could not run the EDD contract check (${result.error ?? 'no exit status'}), so the synced EDD loader was not tried against your \`${SCHEMA_SOURCE}\`.`);
+    sink.step('Run `bun run edd contract` yourself once the sync is done.');
+    return;
+  }
+  if (result.status === 0) { return; }
+  sink.warn(`The synced EDD loader rejects your \`${SCHEMA_SOURCE}\`: every \`bun run edd\` command, EDD Run and the CI judge, and the pre-push gate where the policy runs one, fail until you fix it.`);
+  sink.step(`  ${result.output.split('\n')[0] || `bun scripts/edd.ts contract exited ${result.status}`}`);
+  sink.step('Edit the project\'s own `evidence:` block (the updater never rewrites it), then run `bun run edd contract`. The loader reads origin/<production> in CI, so the fix counts once it is pushed.');
 }
 
 /** Run several afterApply hooks in sequence (each isolated; one failure warns, never aborts). */
@@ -1832,6 +1886,7 @@ function makeParityHook(sink: ReportSink, priorLockSha: string, dryRun: boolean,
       gates: runFacts.gates,
       pbiCache: runFacts.pbiCache,
       shadowingCommandsMoved: runFacts.shadowingCommandsMoved,
+      eddWorkflows: runFacts.eddWorkflows,
     });
     const report = renderParityReport(findings, {
       templateRepo: TEMPLATE_REPO,
@@ -2492,6 +2547,7 @@ async function main(): Promise<void> {
             makeInstructionsHook(sink, true),
             // Read-only detection so the preview's table matches the real run's.
             makePbiCacheMigrationHook({ promptOutPath: path.join(process.cwd(), PBI_MIGRATION_PROMPT_PATH), dryRun: true }, sink, (fact) => { runFacts.pbiCache = fact; }),
+            makeEddWorkflowsHook(sink, true, watchlist),
             makeParityHook(sink, priorLockSha, true, watchlist),
           )
         : composeHooks(
@@ -2503,7 +2559,8 @@ async function main(): Promise<void> {
             // the sync must already resolve skills through `.claude/skills`.
             makeAgentCompatibilityHook(sink),
             makeKataManifestHook(sink),
-            makeEddWorkflowsHook(sink),
+            makeEddWorkflowsHook(sink, false, watchlist),
+            async () => reportEddContract(process.cwd(), sink),
             // Before the compat check reads settings.json? No: after. This merge
             // only ADDS allow and deny entries, which no compatibility contract
             // asserts on (the hook groups, which one does, merged first).

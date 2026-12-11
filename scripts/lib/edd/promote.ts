@@ -1,17 +1,20 @@
 import type { EffectivePolicy } from './branch-policy.ts';
 import type { LoadedContract } from './contract.ts';
+import type { ListedCheckRun } from './run-evidence.ts';
 import type { Signature } from './verify.ts';
 
 import { resolveBranchPolicy } from './branch-policy.ts';
-import { pushPolicyOf } from './contract.ts';
+import { ContractError, loadContract, pushPolicyOf, refReader } from './contract.ts';
 import { git, gitOk, parentsOf, rangeCount, resolveCommit, treeOf } from './git.ts';
+import { CI_CHECK, JUDGE_APP_ENV, judgedRef } from './run-evidence.ts';
+import { signersAt } from './signers.ts';
 import { isEvidenceCommit, MAX_COMMITS, verifyAgentic } from './verify.ts';
 
 export const MAX_HOPS = 200;
 
 export type HopKind = 'pr' | 'promotion' | 'back-merge' | 'direct';
 
-export interface Hop { sha: string, kind: HopKind, branch: string, base: string, head: string, ok: boolean, evidenceCommit: string | null, problems: string[] }
+export interface Hop { sha: string, kind: HopKind, branch: string, base: string, head: string, ok: boolean, evidenceCommit: string | null, checkRun?: number | null, problems: string[] }
 
 export interface PromoteInput {
   cwd: string
@@ -25,6 +28,30 @@ export interface PromoteInput {
   untouchedCopy?: boolean
   signatureOf?: (sha: string) => { signature: Signature, signer: string | null }
   limits?: { hops?: number, commits?: number }
+  judgeChecks?: (sha: string) => ListedCheckRun[] | null
+  judgeApp?: number | null
+}
+
+export type JudgedHop = { checkRun: number } | { problem: string };
+
+export function judgedHop(runs: ListedCheckRun[] | null, judgeApp: number | null, head: string, baseRef: string, patch: string, digest: string): JudgedHop {
+  const at = short(head);
+  if (judgeApp === null) { return { problem: `the app that posts ${CI_CHECK} is unknown (${JUDGE_APP_ENV} is not set and no rule binds it), so no check run on ${at} can stand in for an evidence commit` }; }
+  if (runs === null) { return { problem: `the ${CI_CHECK} check runs of ${at} could not be read` }; }
+  if (!/^[0-9a-f]{40}$/.test(patch)) { return { problem: `the patch id of the hop is ${patch}, so no check run can be matched to it` }; }
+  const mine = runs.filter(r => r?.name === CI_CHECK && r.app?.id === judgeApp && typeof r.id === 'number').sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+  const latest = mine[0];
+  if (latest === undefined) { return { problem: `no ${CI_CHECK} check run of the judge's app ${judgeApp} on ${at}` }; }
+  const id = latest.id as number;
+  if (latest.status !== 'completed' || latest.conclusion !== 'success') { return { problem: `the latest ${CI_CHECK} check run ${id} of the judge's app ${judgeApp} on ${at} is ${latest.status === 'completed' ? latest.conclusion ?? 'without a conclusion' : latest.status ?? 'not completed'}, not success` }; }
+  const summary = latest.output?.summary ?? '';
+  const judgedPatch = /^- patch id: (\S+)$/m.exec(summary)?.[1] ?? null;
+  const judgedDigest = /^- contract: (\S+) read from /m.exec(summary)?.[1] ?? null;
+  const judgedBaseRef = judgedRef(latest);
+  if (judgedBaseRef !== baseRef) { return { problem: `the ${CI_CHECK} check run ${id} on ${at} was judged for the base ${judgedBaseRef ?? 'none'}, the hop merges into ${baseRef}` }; }
+  if (judgedPatch !== patch) { return { problem: `the ${CI_CHECK} check run ${id} on ${at} judged patch id ${judgedPatch ?? 'none'}, the hop's diff is ${patch}` }; }
+  if (judgedDigest !== digest) { return { problem: `the ${CI_CHECK} check run ${id} on ${at} judged contract ${judgedDigest ?? 'none'}, the hop's base contract is ${digest}` }; }
+  return { checkRun: id };
 }
 
 export interface PromoteVerdict { ok: boolean, noMap: boolean, empty: boolean, method: string | null, hops: Hop[], problems: string[] }
@@ -94,7 +121,25 @@ export function verifyPromotion(input: PromoteInput): PromoteVerdict {
   const maxHops = input.limits?.hops ?? MAX_HOPS;
   const hops: Hop[] = [];
   const problems: string[] = [];
-  const agentic = (base: string, head: string): ReturnType<typeof verifyAgentic> => verifyAgentic({ cwd, base, head, loaded, allowedSigners: input.allowedSigners, untouchedCopy: input.untouchedCopy, signatureOf: input.signatureOf });
+  const hopContext = (base: string): { loaded: LoadedContract, allowedSigners: string | null } | { error: string } => {
+    if (problems.length > 0 || base === input.contractAt) {
+      return { loaded: input.loaded, allowedSigners: input.allowedSigners };
+    }
+    try {
+      return { loaded: loadContract(refReader(cwd, base), `hop base ${short(base)}`), allowedSigners: signersAt(cwd, base) };
+    }
+    catch (e) {
+      if (e instanceof ContractError) { return { error: `contract at hop base ${short(base)}: ${e.message}` }; }
+      throw e;
+    }
+  };
+  const agentic = (base: string, head: string): ReturnType<typeof verifyAgentic> => {
+    const ctx = hopContext(base);
+    if ('error' in ctx) {
+      return { ok: false, required: [], depth: 'none', depthReasons: [], patchId: 'unknown', evidenceCommit: null, signature: 'absent', signer: null, checks: [], problems: [ctx.error] };
+    }
+    return verifyAgentic({ cwd, base, head, loaded: ctx.loaded, allowedSigners: ctx.allowedSigners, untouchedCopy: input.untouchedCopy, signatureOf: input.signatureOf });
+  };
   const add = (hop: Omit<Hop, 'ok'>): void => {
     const ok = hop.problems.length === 0;
     hops.push({ ...hop, ok });
@@ -189,11 +234,39 @@ export function verifyPromotion(input: PromoteInput): PromoteVerdict {
         continue;
       }
       const v = agentic(p1, p2);
-      add({ ...base, kind: 'pr', evidenceCommit: v.evidenceCommit, problems: v.ok ? [] : (v.evidenceCommit === null && v.required.length > 0 ? [`no evidence commit on the merged branch ${short(p2)}: ${v.problems.join('; ')}`] : v.problems) });
+      if (v.ok) {
+        add({ ...base, kind: 'pr', evidenceCommit: v.evidenceCommit, problems: [] });
+        continue;
+      }
+      const why = v.evidenceCommit === null && v.required.length > 0 ? [`no evidence commit on the merged branch ${short(p2)}: ${v.problems.join('; ')}`] : v.problems;
+      if (input.judgeChecks === undefined) {
+        add({ ...base, kind: 'pr', evidenceCommit: v.evidenceCommit, problems: why });
+        continue;
+      }
+      const ctx = hopContext(p1);
+      const app = input.judgeApp ?? null;
+      const judged = 'error' in ctx ? { problem: ctx.error } : judgedHop(app === null ? [] : input.judgeChecks(p2), app, p2, branch, v.patchId, ctx.loaded.digest);
+      if ('checkRun' in judged) {
+        add({ ...base, kind: 'pr', evidenceCommit: null, checkRun: judged.checkRun, problems: [] });
+        continue;
+      }
+      add({ ...base, kind: 'pr', evidenceCommit: v.evidenceCommit, problems: [...why, `and no ${CI_CHECK} check run of the judge stands in: ${judged.problem}`] });
     }
     flush();
   };
   walk(source, candidate, [targetTip]);
   if (hops.length > maxHops) { return result([`the promoted range holds more than ${maxHops} hops, over the cap: promote an earlier candidate of ${source} first`], { method, hops }); }
   return result(problems, { method, hops });
+}
+
+export function verifyPromotionMerge(input: Omit<PromoteInput, 'candidate' | 'targetTip'> & { merge: string }): PromoteVerdict {
+  const { cwd, merge } = input;
+  const parents = parentsOf(cwd, merge);
+  if (parents.length !== 2) { return result([`${short(merge)} is not a two-parent merge commit, so it lands no promotion`]); }
+  const [p1, p2] = parents;
+  const merged = mergeResultTree(cwd, p1, p2);
+  if (merged === null || merged !== treeOf(cwd, merge)) {
+    return result([merged === null ? 'the promotion merge commit has conflicting parents, so it carries a hand resolution that no evidence covers' : 'the promotion merge commit changes content beyond the clean merge of its parents: no evidence covers that content']);
+  }
+  return verifyPromotion({ ...input, candidate: p2, targetTip: p1 });
 }

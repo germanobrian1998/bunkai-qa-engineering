@@ -1,31 +1,31 @@
 {
   "schemaVersion": 7,
   "templateRepo": "upex-galaxy/agentic-qa-boilerplate",
-  "templateCommit": "6fc32501261144b962e37136037ce3ca1ad9a414",
+  "templateCommit": "75447ddfb7fa98770813296bd7e041c83b7fd361",
   "perComponentCommit": {
-    "skills": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "agent-compatibility": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "codex-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "scripts": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "docs": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "cli": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "vscode": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "husky": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "agents-docs": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "tooling": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "config-core": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "env-template": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "env-schema": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "worktree-include": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "orca-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "agent-root-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "playwright-cli-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "instructions": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "tests-utils": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "pi-adapter": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "pi-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "oxlint-config": "6fc32501261144b962e37136037ce3ca1ad9a414",
-    "edd-workflows": "6fc32501261144b962e37136037ce3ca1ad9a414"
+    "skills": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "agent-compatibility": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "codex-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "scripts": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "docs": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "cli": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "vscode": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "husky": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "agents-docs": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "tooling": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "config-core": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "env-template": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "env-schema": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "worktree-include": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "orca-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "agent-root-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "playwright-cli-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "instructions": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "tests-utils": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "pi-adapter": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "pi-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "oxlint-config": "75447ddfb7fa98770813296bd7e041c83b7fd361",
+    "edd-workflows": "75447ddfb7fa98770813296bd7e041c83b7fd361"
   },
   "syncedComponents": [],
   "ignoreFileSync": {
@@ -67,7 +67,7 @@
   "packageJsonSync": {
     "package.json": {
       "scripts": {
-        "lastSyncedSha": "9c1727d56531d444382526d1fcc33751daaa2ebf",
+        "lastSyncedSha": "e8566dea77a2a80e981941b7923d5fa055a1bec0",
         "appliedKeys": [
           "worktree:audit",
           "env:set",
@@ -91,11 +91,12 @@
           "report:oneshot",
           "report:scrub",
           "skills:test",
-          "repo:gates"
+          "repo:gates",
+          "edd:workflows:check"
         ]
       },
       "devDependencies": {
-        "lastSyncedSha": "9c1727d56531d444382526d1fcc33751daaa2ebf",
+        "lastSyncedSha": "e8566dea77a2a80e981941b7923d5fa055a1bec0",
         "appliedKeys": [
           "eslint-plugin-playwright",
           "oxlint"
@@ -106,19 +107,19 @@
         }
       },
       "dependencies": {
-        "lastSyncedSha": "9c1727d56531d444382526d1fcc33751daaa2ebf",
+        "lastSyncedSha": "e8566dea77a2a80e981941b7923d5fa055a1bec0",
         "appliedKeys": [],
         "keptKeys": {
           "yaml": "^2.8.2"
         }
       },
       "lint-staged": {
-        "lastSyncedSha": "9c1727d56531d444382526d1fcc33751daaa2ebf",
+        "lastSyncedSha": "e8566dea77a2a80e981941b7923d5fa055a1bec0",
         "appliedKeys": []
       }
     }
   },
   "cliVersion": "8.5",
-  "lastSyncedAt": "2026-12-03T23:29:18.937Z",
+  "lastSyncedAt": "2026-12-11T22:51:37.550Z",
   "variableSystemVersion": 1
 }

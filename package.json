@@ -126,7 +126,8 @@
     "report:oneshot": "bun --no-env-file cli/oneshot-report/index.ts",
     "report:scrub": "bun cli/oneshot-report/scrub.ts",
     "skills:test": "bun test --pass-with-no-tests ./.agents/skills",
-    "repo:gates": "bun run oxlint:check && bun run vars:check && bun run vars:schema:check && bun run skills:check && bun run instructions:check && bun run skills:registry:check && bun run docs:check && bun run shared:check && bun run installer:manifest:check && bun run agents:compat:check && bun run agents:schema:check && bun run kata:manifest:check && bun run vars:env:check && bun run board:check && bun run skills:test && bun run git:policy verify"
+    "repo:gates": "bun run oxlint:check && bun run vars:check && bun run vars:schema:check && bun run skills:check && bun run instructions:check && bun run skills:registry:check && bun run docs:check && bun run shared:check && bun run edd:workflows:check && bun run installer:manifest:check && bun run agents:compat:check && bun run agents:schema:check && bun run kata:manifest:check && bun run vars:env:check && bun run board:check && bun run skills:test && bun run git:policy verify",
+    "edd:workflows:check": "bun scripts/edd-workflow-versions.ts"
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",

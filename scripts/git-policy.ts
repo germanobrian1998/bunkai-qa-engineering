@@ -82,6 +82,7 @@ import pc from 'picocolors';
 import { parse as parseYaml } from 'yaml';
 import { pickLang } from '../cli/lib/ui/strings.ts';
 import { BranchPolicyError, DIRECT_PUSH_VALUES, MERGE_MODES, protectedOf, validateBranchPolicy } from './lib/edd/branch-policy.ts';
+import { JUDGE_CLIENT_ENV, judgeVariablesProblem } from './lib/edd/run-evidence.ts';
 import { parseSetupFlags, promptAsk, runSetup } from './lib/git-policy-setup.ts';
 
 const REPO_ROOT = join(import.meta.dir, '..');
@@ -129,7 +130,7 @@ export interface EvidenceCheck { id: string, cmd?: string, where?: string[] }
 
 export interface EvidenceContract { static?: EvidenceCheck[] | null }
 
-interface StatusCheck { context: string, integration_id?: number }
+export interface StatusCheck { context: string, integration_id?: number }
 
 interface CheckRun {
   name?: string
@@ -250,18 +251,18 @@ function readStrategy(): GitStrategy {
   return gs;
 }
 
-export const INHERITED_EVIDENCE_STRATEGY: GitStrategy = {
+export const INHERITED_DEFAULT_STRATEGY: GitStrategy = {
   strategy: 'solo-main',
   branches: { production: 'main', integration: null, ephemeral_pattern: null },
   protected: ['main'],
   decisions: { promote_method: 'n/a', feature_merge: 'n/a', hotfix_policy: 'n/a' },
-  policy: { direct_push_to_protected: 'evidence', admin_bypass: false, require_pr_reviews: null },
+  policy: { direct_push_to_protected: 'forbidden', admin_bypass: false, require_pr_reviews: null },
   meta: { strategy_source: 'inherited' },
 };
 
 export function strategyForVerify(doc: unknown): { gs: GitStrategy | null, missingBlock: boolean } {
   const gs = (doc as { git_strategy?: unknown } | null)?.git_strategy;
-  if (gs === undefined || gs === null) { return { gs: INHERITED_EVIDENCE_STRATEGY, missingBlock: true }; }
+  if (gs === undefined || gs === null) { return { gs: INHERITED_DEFAULT_STRATEGY, missingBlock: true }; }
   return { gs: null, missingBlock: false };
 }
 
@@ -341,14 +342,16 @@ export function allowedMergeMethods(gs: GitStrategy): string[] | null {
 export const MANAGED_RULE_TYPES = new Set(['deletion', 'non_fast_forward', 'creation', 'pull_request', 'required_status_checks']);
 
 export const EDD_CHECK = 'edd/evidence';
+export const JUDGE_APP_VARIABLE = 'EDD_APP_ID';
+export const JUDGE_WORKFLOW = '.github/workflows/edd-judge.yml';
 export { DIRECT_PUSH_VALUES, MERGE_MODES };
 
 const MERGE_MODE_UNDECLARED_NOTE = 'merge_mode is not declared; defaulted to auto, so this is a warning until git_strategy.policy.merge_mode is set';
-const DIRECT_PUSH_UNDECLARED_NOTE = 'direct_push_to_protected is not declared; read as evidence, so this is a warning until it is set';
+const DIRECT_PUSH_UNDECLARED_NOTE = 'direct_push_to_protected is not declared; read as forbidden, so this is a warning until it is set';
 const REPO_MERGE_FLAGS = ['allow_merge_commit', 'allow_squash_merge', 'allow_rebase_merge'] as const;
 
 export function directPushPolicy(gs: GitStrategy | null | undefined): string {
-  return gs?.policy?.direct_push_to_protected ?? 'evidence';
+  return gs?.policy?.direct_push_to_protected ?? 'forbidden';
 }
 
 export function directPushOpen(policy: string): boolean {
@@ -553,6 +556,89 @@ function runStartedAt(run: CheckRun): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+export interface JudgeAppSource { id: number | null, from: 'env' | 'variable' | null }
+
+export function judgeAppSource(read: (path: string) => unknown | null, slug: string | null, env: Record<string, string | undefined> = process.env): JudgeAppSource {
+  const fromEnv = Number((env[JUDGE_APP_VARIABLE] ?? '').trim());
+  if (Number.isInteger(fromEnv) && fromEnv > 0) { return { id: fromEnv, from: 'env' }; }
+  if (slug === null) { return { id: null, from: null }; }
+  const v = read(`repos/${slug}/actions/variables/${JUDGE_APP_VARIABLE}`) as { value?: unknown } | null;
+  const n = Number(typeof v?.value === 'string' ? v.value.trim() : Number.NaN);
+  return Number.isInteger(n) && n > 0 ? { id: n, from: 'variable' } : { id: null, from: null };
+}
+
+export type ApplyJudgeApp = { id: number | null, source: string } | { problem: string };
+
+export function applyJudgeApp(read: (path: string) => unknown | null, slug: string, env: Record<string, string | undefined> = process.env): ApplyJudgeApp {
+  const given = (env[JUDGE_APP_VARIABLE] ?? '').trim();
+  const v = read(`repos/${slug}/actions/variables/${JUDGE_APP_VARIABLE}`) as { value?: unknown } | null;
+  const n = Number(typeof v?.value === 'string' ? v.value.trim() : Number.NaN);
+  const variable = Number.isInteger(n) && n > 0 ? n : null;
+  if (given !== '') {
+    if (variable === null || Number(given) !== variable) {
+      return { problem: `the environment sets ${JUDGE_APP_VARIABLE}=${given} (Bun loads .env from the current folder on its own), and the repository variable ${JUDGE_APP_VARIABLE} is ${variable ?? 'not set or not readable with this token'}: apply binds ${EDD_CHECK} only to the app the repository variable names, so it refuses. Unset ${JUDGE_APP_VARIABLE} in the environment (and in any .env here), or set the repository variable` };
+    }
+    return { id: variable, source: `the repository variable ${JUDGE_APP_VARIABLE} (the environment value agrees)` };
+  }
+  return variable !== null
+    ? { id: variable, source: `the repository variable ${JUDGE_APP_VARIABLE}` }
+    : { id: null, source: `nowhere: the repository variable ${JUDGE_APP_VARIABLE} is not set or not readable with this token` };
+}
+
+export function judgeVariablesSet(read: (path: string) => unknown | null, slug: string | null, env: Record<string, string | undefined> = process.env): { clientId: boolean | null, appId: boolean | null } {
+  const fromEnv = (name: string): boolean | null => (env[name] === undefined ? null : (env[name] ?? '').trim() !== '');
+  let clientId = fromEnv(JUDGE_CLIENT_ENV);
+  let appId = fromEnv(JUDGE_APP_VARIABLE);
+  if ((clientId === null || appId === null) && slug !== null) {
+    const list = read(`repos/${slug}/actions/variables?per_page=100`) as { variables?: { name?: unknown, value?: unknown }[] } | null;
+    if (list !== null && Array.isArray(list?.variables)) {
+      const vars = list.variables;
+      const has = (name: string): boolean => vars.some(v => v?.name === name && typeof v.value === 'string' && v.value.trim() !== '');
+      clientId ??= has(JUDGE_CLIENT_ENV);
+      appId ??= has(JUDGE_APP_VARIABLE);
+    }
+  }
+  return { clientId, appId };
+}
+
+export function judgeVariablesFinding(vars: { clientId: boolean | null, appId: boolean | null }): Finding | null {
+  const problem = judgeVariablesProblem(vars.clientId, vars.appId);
+  if (problem === null) { return null; }
+  return { severity: 'drift', field: 'judge_app.variables', declared: `${JUDGE_CLIENT_ENV} and ${JUDGE_APP_VARIABLE} both set (the judge posts as its GitHub App) or both empty (it posts as the GitHub Actions app)`, enforced: problem };
+}
+
+export function judgeAppId(read: (path: string) => unknown | null, slug: string | null, env: Record<string, string | undefined> = process.env): number | null {
+  return judgeAppSource(read, slug, env).id;
+}
+
+export function noJudgeAppNote(): string {
+  return `no judge's GitHub App id is configured (the environment variable ${JUDGE_APP_VARIABLE} first, then the repository variable of that name; in CI the workflow token cannot read repository variables, so a workflow passes \${{ vars.${JUDGE_APP_VARIABLE} }} as that environment variable), so ${EDD_CHECK} is expected from the GitHub Actions app, which any workflow of a pull request can imitate`;
+}
+
+function eddFromJudge(run: CheckRun | null, judgeApp: number | null): boolean {
+  return judgeApp === null ? run?.app?.slug === 'github-actions' : run?.app?.id === judgeApp;
+}
+
+export function requiredChecksFinding(branch: string, contexts: string[], hostChecks: StatusCheck[], judgeApp: number | null): Finding | null {
+  const missing = contexts.filter(c => !hostChecks.some(h => h.context === c));
+  const edd = hostChecks.find(h => h.context === EDD_CHECK);
+  const eddBound = typeof edd?.integration_id === 'number';
+  const eddWrongApp = eddBound && judgeApp !== null && edd?.integration_id !== judgeApp;
+  if (missing.length === 0 && eddBound && !eddWrongApp) { return null; }
+  const enforced: string[] = [hostChecks.length === 0
+    ? 'no required status checks'
+    : `required: ${hostChecks.map(h => typeof h.integration_id === 'number' ? `${h.context} (integration_id ${h.integration_id})` : h.context).join(', ')}`];
+  if (missing.length > 0) { enforced.push(`missing: ${missing.join(', ')}`); }
+  if (!eddBound && !missing.includes(EDD_CHECK)) { enforced.push(`${EDD_CHECK} has no integration_id`); }
+  if (eddWrongApp) { enforced.push(`${EDD_CHECK} is bound to integration_id ${edd?.integration_id}, not the judge's GitHub App (${judgeApp})`); }
+  return {
+    severity: 'drift',
+    field: `${branch}.required_checks`,
+    declared: `required: ${contexts.join(', ')}; ${EDD_CHECK} with ${judgeApp === null ? 'an integration_id' : `integration_id ${judgeApp} (the judge's GitHub App)`}`,
+    enforced: enforced.join('; '),
+  };
+}
+
 export function resolveIntegrationId(body: unknown): number | null {
   const runs = (body as { check_runs?: unknown } | null)?.check_runs;
   if (!Array.isArray(runs)) { return null; }
@@ -563,15 +649,15 @@ export function resolveIntegrationId(body: unknown): number | null {
   return (latestEdd ?? actions[0])?.app.id ?? null;
 }
 
-function reported(run: (CheckRun & { conclusion?: string | null }) | null, context: string): boolean {
+function reported(run: (CheckRun & { conclusion?: string | null }) | null, context: string, judgeApp: number | null): boolean {
   if (run?.name !== context) { return false; }
-  return context !== EDD_CHECK || (run.app?.slug === 'github-actions' && run.conclusion === 'success');
+  return context !== EDD_CHECK || (eddFromJudge(run, judgeApp) && run.conclusion === 'success');
 }
 
-export function missingCheckRuns(contexts: string[], checkRunsBody: unknown): string[] {
+export function missingCheckRuns(contexts: string[], checkRunsBody: unknown, judgeApp: number | null = null): string[] {
   const runs = (checkRunsBody as { check_runs?: unknown } | null)?.check_runs;
   const list = (Array.isArray(runs) ? runs : []) as ((CheckRun & { conclusion?: string | null }) | null)[];
-  return [...new Set(contexts)].filter(c => !list.some(r => reported(r, c)));
+  return [...new Set(contexts)].filter(c => !list.some(r => reported(r, c, judgeApp)));
 }
 
 function eitherOf(branches: string | string[]): string {
@@ -579,7 +665,7 @@ function eitherOf(branches: string | string[]): string {
   return list.length <= 1 ? (list[0] ?? 'main') : `${list.slice(0, -1).join(', ')} or ${list.at(-1)}`;
 }
 
-export function prHeadCheckRuns(read: (path: string) => unknown | null, slug: string, bases: string | string[]): unknown | null {
+export function prHeadCheckRuns(read: (path: string) => unknown | null, slug: string, bases: string | string[], judgeApp: number | null = null): unknown | null {
   let unread = false;
   for (const base of typeof bases === 'string' ? [bases] : bases) {
     const pulls = read(`repos/${slug}/pulls?state=all&base=${base}&sort=created&direction=desc&per_page=10`);
@@ -591,7 +677,7 @@ export function prHeadCheckRuns(read: (path: string) => unknown | null, slug: st
       const sha = pr?.head?.sha;
       if (typeof sha !== 'string') { continue; }
       const runs = read(`repos/${slug}/commits/${sha}/check-runs?check_name=${encodeURIComponent(EDD_CHECK)}&per_page=100`);
-      if (missingCheckRuns([EDD_CHECK], runs).length === 0) { return runs; }
+      if (missingCheckRuns([EDD_CHECK], runs, judgeApp).length === 0) { return runs; }
     }
   }
   return unread ? null : { check_runs: [] };
@@ -610,10 +696,10 @@ export function tipCheckRuns(read: (path: string) => unknown | null, slug: strin
   return readable ? { check_runs: all } : null;
 }
 
-export function missingRequiredChecks(contexts: string[], tipCheckRuns: unknown, prCheckRuns: unknown): { tip: string[], pr: string[], prUnread: boolean } {
+export function missingRequiredChecks(contexts: string[], tipCheckRuns: unknown, prCheckRuns: unknown, judgeApp: number | null = null): { tip: string[], pr: string[], prUnread: boolean } {
   const wanted = [...new Set(contexts)];
   const tip = missingCheckRuns(wanted.filter(c => c !== EDD_CHECK), tipCheckRuns);
-  const eddSeen = missingCheckRuns([EDD_CHECK], tipCheckRuns).length === 0 || missingCheckRuns([EDD_CHECK], prCheckRuns).length === 0;
+  const eddSeen = missingCheckRuns([EDD_CHECK], tipCheckRuns, judgeApp).length === 0 || missingCheckRuns([EDD_CHECK], prCheckRuns, judgeApp).length === 0;
   const pr = wanted.includes(EDD_CHECK) && !eddSeen ? [EDD_CHECK] : [];
   return { tip, pr, prUnread: pr.length > 0 && prCheckRuns === null };
 }
@@ -623,39 +709,40 @@ export function prChecksUnread(branches: string | string[]): string {
 }
 
 export function evidenceWorkflowWarning(root: string): string | null {
-  if (existsSync(join(root, '.github', 'workflows', 'evidence.yml'))) { return null; }
-  return `.github/workflows/evidence.yml is missing: nothing posts the ${EDD_CHECK} check, so a required ${EDD_CHECK} would hold every pull request. bun sync delivers it once when it is missing.`;
+  if (existsSync(join(root, JUDGE_WORKFLOW))) { return null; }
+  return `${JUDGE_WORKFLOW} is missing: nothing posts the ${EDD_CHECK} check, so a required ${EDD_CHECK} would hold every pull request.`;
 }
 
 export function firstPullRequestNeeded(branches: string | string[]): string {
   const list = typeof branches === 'string' ? [branches] : branches;
   const into = eitherOf(list);
   if (list.length <= 1) {
-    return `${EDD_CHECK} has not reported on any of the latest pull requests into ${into}. It runs only on pull requests (pull_request_target), never on ${into} itself, so the first one has to be a pull request into ${into} opened after .github/workflows/evidence.yml is on ${into} (a draft is enough, it is never merged for this); its run reports ${EDD_CHECK} on the PR head. Then re-run.`;
+    return `${EDD_CHECK} has not reported on any of the latest pull requests into ${into}. The judge (${JUDGE_WORKFLOW}) posts it only on pull request heads, never on ${into} itself, so the first one has to be a pull request into ${into} opened after ${JUDGE_WORKFLOW} is on the default branch (a draft is enough, it is never merged for this); its EDD Run wakes the judge, which reports ${EDD_CHECK} on the PR head. Then re-run.`;
   }
-  return `${EDD_CHECK} has not reported on any of the latest pull requests into the protected branches ${list.join(', ')}. It runs only on pull requests (pull_request_target), never on a branch tip, so the first one has to be a pull request into one of them opened after .github/workflows/evidence.yml is on that branch (a draft is enough, it is never merged for this); its run reports ${EDD_CHECK} on the PR head. Then re-run.`;
+  return `${EDD_CHECK} has not reported on any of the latest pull requests into the protected branches ${list.join(', ')}. The judge (${JUDGE_WORKFLOW}) posts it only on pull request heads, never on a branch tip, so the first one has to be a pull request into one of them opened after ${JUDGE_WORKFLOW} is on the default branch (a draft is enough, it is never merged for this); its EDD Run wakes the judge, which reports ${EDD_CHECK} on the PR head. Then re-run.`;
 }
 
-export function evidenceGuard(gs: GitStrategy, contexts: string[], read: (path: string) => unknown | null, slug: string): { integrationId: number | null, error: string | null } {
+export function evidenceGuard(gs: GitStrategy, contexts: string[], read: (path: string) => unknown | null, slug: string, judgeApp: number | null = null): { integrationId: number | null, eddIntegrationId: number | null, error: string | null } {
   const branches = protectedBranches(gs);
   const on = eitherOf(branches);
   const tips = tipCheckRuns(read, slug, branches);
   const integrationId = resolveIntegrationId(tips);
+  const eddIntegrationId = judgeApp ?? integrationId;
   if (integrationId === null) {
-    return { integrationId, error: `No GitHub Actions check run exists yet on ${on} to read the GitHub Actions app id (integration_id) from. Run any GitHub Actions workflow on ${on} once, then re-run apply.` };
+    return { integrationId, eddIntegrationId, error: `No GitHub Actions check run exists yet on ${on} to read the GitHub Actions app id (integration_id) from. Run any GitHub Actions workflow on ${on} once, then re-run apply.` };
   }
-  const needPr = contexts.includes(EDD_CHECK) && missingCheckRuns([EDD_CHECK], tips).length > 0;
-  const missing = missingRequiredChecks(contexts, tips, needPr ? prHeadCheckRuns(read, slug, branches) : null);
+  const needPr = contexts.includes(EDD_CHECK) && missingCheckRuns([EDD_CHECK], tips, judgeApp).length > 0;
+  const missing = missingRequiredChecks(contexts, tips, needPr ? prHeadCheckRuns(read, slug, branches, judgeApp) : null, judgeApp);
   if (missing.tip.length > 0) {
-    return { integrationId, error: `No check run on ${on} has the name of these required contexts: ${missing.tip.join(', ')}. A required check that never reports blocks every merge. Run the CI jobs with those names on ${on} (or fix the ids in evidence.static), then re-run apply.` };
+    return { integrationId, eddIntegrationId, error: `No check run on ${on} has the name of these required contexts: ${missing.tip.join(', ')}. A required check that never reports blocks every merge. Run the CI jobs with those names on ${on} (or fix the ids in evidence.static), then re-run apply.` };
   }
   if (missing.pr.length > 0) {
-    return { integrationId, error: missing.prUnread ? prChecksUnread(branches) : firstPullRequestNeeded(branches) };
+    return { integrationId, eddIntegrationId, error: missing.prUnread ? prChecksUnread(branches) : firstPullRequestNeeded(branches) };
   }
-  return { integrationId, error: null };
+  return { integrationId, eddIntegrationId, error: null };
 }
 
-export function mergeGuard(rules: unknown): { ok: boolean, reason: string } {
+export function mergeGuard(rules: unknown, judgeApp: number | null = null): { ok: boolean, reason: string } {
   if (!Array.isArray(rules)) {
     return { ok: false, reason: 'the base branch rules could not be read, so nothing proves a required check guards the merge' };
   }
@@ -666,6 +753,9 @@ export function mergeGuard(rules: unknown): { ok: boolean, reason: string } {
   const bound = edd.find(c => typeof c.integration_id === 'number');
   if (!bound) {
     return { ok: false, reason: `${EDD_CHECK} is required on the base but carries no integration_id, so any app could post it` };
+  }
+  if (judgeApp !== null && !edd.some(c => c.integration_id === judgeApp)) {
+    return { ok: false, reason: `${EDD_CHECK} is required on the base from integration_id ${bound.integration_id}, not from the judge's GitHub App (${judgeApp}), so a workflow of the pull request could post it` };
   }
   return { ok: true, reason: `${EDD_CHECK} is required on the base (integration_id ${bound.integration_id})` };
 }
@@ -701,16 +791,18 @@ export function actionsApprovalFinding(gs: GitStrategy, perms: ActionsWorkflowPe
 
 export const ACTIONS_POLICY_API = ['-H', 'X-GitHub-Api-Version: 2026-03-10'];
 export const EVIDENCE_WORKFLOW = '.github/workflows/evidence.yml';
+const EVIDENCE_POLICY_NAME = 'edd-evidence-pull-request-target';
 
 export interface ActionsPolicy {
+  id?: number
   name?: string
   enforcement?: string
   conditions?: { workflow_path?: { include?: string[], exclude?: string[] } }
   rules?: { type?: string, parameters?: { allowed_events?: string[] } }[]
 }
 
-function workflowMatches(globs: string[] | undefined, path: string): boolean {
-  return (globs ?? []).some(g => g === path || new Bun.Glob(g).match(path));
+function workflowMatches(globs: string[] | undefined, path: string, side: 'include' | 'exclude'): boolean {
+  return (globs ?? []).some(g => g === '~ALL' ? side === 'include' : g === path || new Bun.Glob(g).match(path));
 }
 
 export function readActionsPolicies(read: (path: string, args?: string[]) => unknown | null, slug: string): ActionsPolicy[] | null {
@@ -727,36 +819,133 @@ export function readActionsPolicies(read: (path: string, args?: string[]) => unk
   return out;
 }
 
-export function pullRequestTargetVerdict(visibility: unknown, policies: ActionsPolicy[] | null): { allowed: boolean | null, reason: string } {
-  if (visibility !== 'public') {
-    return { allowed: true, reason: `the repository is ${typeof visibility === 'string' ? visibility : 'not public'}, and GitHub's default block on pull_request_target applies to public repositories only` };
-  }
-  if (policies === null) {
-    return { allowed: null, reason: `the repository Actions policies could not be read, so whether ${EVIDENCE_WORKFLOW} may run on pull_request_target is unknown` };
-  }
-  const restricting = policies.filter(p => p.enforcement === 'active'
-    && (p.conditions?.workflow_path?.include?.length ? workflowMatches(p.conditions.workflow_path.include, EVIDENCE_WORKFLOW) : true)
-    && !workflowMatches(p.conditions?.workflow_path?.exclude, EVIDENCE_WORKFLOW)
-    && (p.rules ?? []).some(r => r.type === 'restrict_action_events'));
-  const events = (p: ActionsPolicy): string[] => (p.rules ?? []).filter(r => r.type === 'restrict_action_events').flatMap(r => r.parameters?.allowed_events ?? []);
-  const blocking = restricting.find(p => !events(p).includes('pull_request_target'));
-  if (blocking) {
-    return { allowed: false, reason: `the active Actions policy "${blocking.name ?? 'unnamed'}" restricts the events of ${EVIDENCE_WORKFLOW} and does not list pull_request_target` };
-  }
-  if (restricting.length > 0) {
-    return { allowed: true, reason: `the active Actions policy "${restricting[0].name ?? 'unnamed'}" allows pull_request_target for ${EVIDENCE_WORKFLOW} (organization policies were not read)` };
-  }
-  return { allowed: false, reason: `no repository Actions policy allows pull_request_target for ${EVIDENCE_WORKFLOW}, and GitHub blocks that event by default in public repositories, so ${EDD_CHECK} would not run (organization policies were not read)` };
+export type PullRequestTargetKind = 'allowed' | 'blocked' | 'missing' | 'paused' | 'name-taken' | 'unknown';
+
+export interface PullRequestTargetVerdict {
+  kind: PullRequestTargetKind
+  allowed: boolean | null
+  reason: string
+  blockedBy?: string
+  paused?: { name: string, id: number | null, enforcement: string }
+  nameTaken?: { id: number | null, why: string }
 }
 
-export function pullRequestTargetFinding(verdict: { allowed: boolean | null, reason: string }): Finding | null {
+function coversEvidence(p: ActionsPolicy): boolean {
+  const include = p.conditions?.workflow_path?.include;
+  return (include?.length ? workflowMatches(include, EVIDENCE_WORKFLOW, 'include') : true)
+    && !workflowMatches(p.conditions?.workflow_path?.exclude, EVIDENCE_WORKFLOW, 'exclude');
+}
+
+function eventRules(p: ActionsPolicy): { parameters?: { allowed_events?: string[] } }[] {
+  return (p.rules ?? []).filter(r => r.type === 'restrict_action_events');
+}
+
+function listsPullRequestTarget(p: ActionsPolicy): boolean {
+  return eventRules(p).some(r => (r.parameters?.allowed_events ?? []).includes('pull_request_target'));
+}
+
+function policyLabel(p: ActionsPolicy): string {
+  return `"${p.name ?? 'unnamed'}"${typeof p.id === 'number' ? ` (id ${p.id})` : ''}`;
+}
+
+export function pullRequestTargetVerdict(visibility: unknown, policies: ActionsPolicy[] | null): PullRequestTargetVerdict {
+  if (visibility !== 'public') {
+    return { kind: 'allowed', allowed: true, reason: `the repository is ${typeof visibility === 'string' ? visibility : 'not public'}, and GitHub's default block on pull_request_target applies to public repositories only` };
+  }
+  if (policies === null) {
+    return { kind: 'unknown', allowed: null, reason: `the repository Actions policies could not be read, so whether ${EVIDENCE_WORKFLOW} may run on pull_request_target is unknown` };
+  }
+  const deciding = policies.filter(p => p.enforcement === 'active' && coversEvidence(p) && eventRules(p).length > 0);
+  const blocking = deciding.find(p => !listsPullRequestTarget(p));
+  if (blocking) {
+    return { kind: 'blocked', allowed: false, blockedBy: blocking.name ?? 'unnamed', reason: `the active Actions policy "${blocking.name ?? 'unnamed'}" restricts the events of ${EVIDENCE_WORKFLOW} and does not list pull_request_target` };
+  }
+  if (deciding.length > 0) {
+    return { kind: 'allowed', allowed: true, reason: `the active Actions policy "${deciding[0].name ?? 'unnamed'}" allows pull_request_target for ${EVIDENCE_WORKFLOW}` };
+  }
+  const ours = policies.find(p => p.name === EVIDENCE_POLICY_NAME);
+  const paused = ours !== undefined
+    ? (ours.enforcement !== 'active' && coversEvidence(ours) ? ours : undefined)
+    : policies.find(p => p.enforcement !== 'active' && coversEvidence(p) && listsPullRequestTarget(p));
+  if (paused) {
+    const name = paused.name ?? 'unnamed';
+    const enforcement = typeof paused.enforcement === 'string' ? paused.enforcement : 'not active';
+    const id = typeof paused.id === 'number' ? paused.id : null;
+    return {
+      kind: 'paused',
+      allowed: false,
+      blockedBy: name,
+      paused: { name, id, enforcement },
+      reason: `the Actions policy ${policyLabel(paused)} targets ${EVIDENCE_WORKFLOW} but its enforcement is ${enforcement}, so pull_request_target stays blocked`,
+    };
+  }
+  if (ours) {
+    const why = coversEvidence(ours) ? `does not restrict the events of ${EVIDENCE_WORKFLOW}` : `does not cover ${EVIDENCE_WORKFLOW}`;
+    return {
+      kind: 'name-taken',
+      allowed: false,
+      nameTaken: { id: typeof ours.id === 'number' ? ours.id : null, why },
+      reason: `the Actions policy name ${policyLabel(ours)} is taken by a policy that ${why}, so pull_request_target stays blocked and apply cannot create a policy under that name`,
+    };
+  }
+  return { kind: 'missing', allowed: false, reason: `no repository Actions policy allows pull_request_target for ${EVIDENCE_WORKFLOW}, and GitHub blocks that event by default in public repositories, so ${EDD_CHECK} would not run` };
+}
+
+export function pullRequestTargetFix(verdict: PullRequestTargetVerdict, required = true): string {
+  if (verdict.kind === 'paused' && verdict.paused) {
+    return `An admin enables the policy "${verdict.paused.name}"${verdict.paused.id === null ? '' : ` (id ${verdict.paused.id})`} (Settings > Actions > Policies) if pull_request_target should run; apply never creates a second policy over one an admin paused.`;
+  }
+  if (verdict.kind === 'name-taken' && verdict.nameTaken) {
+    return `The policy name "${EVIDENCE_POLICY_NAME}"${verdict.nameTaken.id === null ? '' : ` (id ${verdict.nameTaken.id})`} is taken by a policy that ${verdict.nameTaken.why}; an admin fixes it to cover ${EVIDENCE_WORKFLOW} with pull_request_target, or renames it (Settings > Actions > Policies). Apply never creates a policy under a taken name.`;
+  }
+  if (verdict.kind === 'blocked') {
+    return `A repository admin adds pull_request_target to the allowed events of the policy "${verdict.blockedBy}" (Settings > Actions > Policies); apply never edits an existing policy.`;
+  }
+  return verdict.kind === 'missing' && required
+    ? 'Fix: bun run git:policy apply --yes creates the Actions policy that allows it.'
+    : `A repository admin allows it in Settings > Actions > Policies: an active policy for ${EVIDENCE_WORKFLOW} that restricts events to pull_request_target.`;
+}
+
+export function pullRequestTargetFinding(verdict: PullRequestTargetVerdict, required = false): Finding | null {
   if (verdict.allowed === true) { return null; }
+  const drift = required && verdict.allowed === false;
   return {
-    severity: 'info',
+    severity: drift ? 'drift' : 'info',
     field: 'repo.pull_request_target',
     declared: `${EVIDENCE_WORKFLOW} may run on pull_request_target`,
     enforced: verdict.reason,
-    note: `A repository admin allows it in Settings > Actions > Policies: an active policy for ${EVIDENCE_WORKFLOW} that restricts events to pull_request_target.`,
+    note: pullRequestTargetFix(verdict, drift),
+  };
+}
+
+export const EVIDENCE_ACTIONS_POLICY = {
+  name: EVIDENCE_POLICY_NAME,
+  enforcement: 'active',
+  conditions: { workflow_path: { include: [EVIDENCE_WORKFLOW], exclude: [] as string[] } },
+  rules: [{ type: 'restrict_action_events', parameters: { allowed_events: ['pull_request_target'] } }],
+};
+
+export interface ActionsPolicyStep { action: 'none' | 'create' | 'unknown' | 'blocked', reason: string, paused?: boolean, nameTaken?: boolean }
+
+export function actionsPolicyStep(visibility: unknown, evidence: EvidenceContract | null | undefined, readPolicies: () => ActionsPolicy[] | null): ActionsPolicyStep {
+  if (evidence === null || evidence === undefined) { return { action: 'none', reason: `no evidence contract, so no ${EDD_CHECK} check runs` }; }
+  if (visibility !== 'public') { return { action: 'none', reason: pullRequestTargetVerdict(visibility, null).reason }; }
+  const verdict = pullRequestTargetVerdict(visibility, readPolicies());
+  if (verdict.allowed === true) { return { action: 'none', reason: verdict.reason }; }
+  if (verdict.allowed === null) { return { action: 'unknown', reason: verdict.reason }; }
+  if (verdict.kind === 'paused') { return { action: 'blocked', reason: verdict.reason, paused: true }; }
+  if (verdict.kind === 'name-taken') { return { action: 'blocked', reason: verdict.reason, nameTaken: true }; }
+  return { action: verdict.kind === 'missing' ? 'create' : 'blocked', reason: verdict.reason };
+}
+
+export function planActionsPolicy(evidence: EvidenceContract | null | undefined): unknown {
+  if (evidence === null || evidence === undefined) { return `none: no evidence contract, so no ${EDD_CHECK} check runs`; }
+  return {
+    when: 'the repository is public (plan reads no host, so it cannot see the visibility; a private or internal repository needs none)',
+    why: `${EVIDENCE_WORKFLOW} runs on pull_request_target, which GitHub blocks in a public repository unless an Actions policy allows it`,
+    send: 'POST repos/{owner}/{repo}/actions/policies',
+    body: EVIDENCE_ACTIONS_POLICY,
+    skipped_when: `an active policy of the repository, or one it inherits, already allows pull_request_target for ${EVIDENCE_WORKFLOW}`,
   };
 }
 
@@ -779,11 +968,22 @@ export function migrationFor(gs: GitStrategy | null | undefined, gate: EddGate):
     return { action: 'setup', note: 'git_strategy is not set up, so there is no policy line to rewrite: ask your AI agent to "set up our git strategy" (git-flow-master Strategy Setup).' };
   }
   const policy = directPushPolicy(gs);
+  if (gs.meta?.strategy_source === 'inherited') {
+    if (directPushDeclared(gs) && policy === 'forbidden' && mergeModeDeclared(gs) && mergeMode(gs) === 'auto') {
+      return { action: 'none', note: 'already on forbidden (PR flow) with merge_mode auto' };
+    }
+    return {
+      action: 'rewrite',
+      direct_push_to_protected: 'forbidden',
+      merge_mode: 'auto',
+      note: 'nobody chose the inherited policy, so it moves to the default PR flow (forbidden, merge_mode auto); the solo-main exception (evidence) is a deliberate opt-in',
+    };
+  }
   if (policy === 'evidence') {
     return { action: 'none', note: mergeModeDeclared(gs) ? 'already on evidence' : 'already on evidence; merge_mode is not declared and reads as auto' };
   }
   const gateMissing = `the evidence gate is not in this repo yet (missing: ${gate.missing.join(', ')})`;
-  if (gs.meta?.strategy_source === 'inherited' || policy === 'allowed') {
+  if (policy === 'allowed') {
     if (!gate.ready) {
       return { action: 'blocked', note: `${policy} would move to evidence, but ${gateMissing}, so the rewrite waits until the gate exists.` };
     }
@@ -791,9 +991,7 @@ export function migrationFor(gs: GitStrategy | null | undefined, gate: EddGate):
       action: 'rewrite',
       direct_push_to_protected: 'evidence',
       merge_mode: mergeMode(gs),
-      note: gs.meta?.strategy_source === 'inherited'
-        ? 'nobody chose the inherited policy, so it moves to the default: evidence'
-        : 'allowed becomes evidence: the same push without asking, plus the pre-push evidence gate',
+      note: 'allowed becomes evidence: the same push without asking, plus the pre-push evidence gate',
     };
   }
   if (policy === 'confirm') {
@@ -1088,6 +1286,7 @@ export function buildRules(
   current: Rule[] = [],
   contexts: string[] = [EDD_CHECK],
   integrationId: number | null = null,
+  eddIntegrationId: number | null = null,
 ): Rule[] {
   const rules: Rule[] = [
     { type: 'deletion' },
@@ -1134,7 +1333,7 @@ export function buildRules(
     const wanted = [...new Set(contexts)];
     const managed = wanted.map((context) => {
       const hostId = hostChecks.find(c => c.context === context)?.integration_id;
-      const id = typeof hostId === 'number' ? hostId : integrationId;
+      const id = context === EDD_CHECK && eddIntegrationId !== null ? eddIntegrationId : typeof hostId === 'number' ? hostId : integrationId;
       return id === null ? { context } : { context, integration_id: id };
     });
     const hostParams = hostChecksRule?.parameters ?? {};
@@ -1403,17 +1602,17 @@ export function classifyAccepted(findings: Finding[], accepted: AcceptedDivergen
 export interface PolicyHost {
   read: (path: string, args?: string[]) => unknown | null
   classic: (path: string) => number
-  send: (method: string, path: string, body: unknown) => { ok: boolean, error: string }
+  send: (method: string, path: string, body: unknown, args?: string[]) => { ok: boolean, error: string }
   codeowners: boolean
   evidence: EvidenceContract | null
 }
 
 let sendCount = 0;
 
-function ghSend(method: string, path: string, body: unknown): { ok: boolean, error: string } {
+function ghSend(method: string, path: string, body: unknown, args: string[] = []): { ok: boolean, error: string } {
   const tmp = join(tmpdir(), `git-policy-${process.pid}-${sendCount++}.json`);
   writeFileSync(tmp, JSON.stringify(body));
-  const p = Bun.spawnSync(['gh', 'api', '-X', method, path, '--input', tmp], { stdout: 'pipe', stderr: 'pipe' });
+  const p = Bun.spawnSync(['gh', 'api', '-X', method, path, ...args, '--input', tmp], { stdout: 'pipe', stderr: 'pipe' });
   return { ok: p.exitCode === 0, error: p.stderr.toString().trim() };
 }
 
@@ -1445,6 +1644,9 @@ export function verify(gs: GitStrategy, slug: string, stamp: boolean, host: Poli
   const findings: Finding[] = [];
   const accepted = gs.policy?.accepted_divergences ?? [];
   const contexts = requiredCheckContexts(host.evidence);
+  const judgeApp = branches.some(b => statusChecksManaged(branchStrategy(gs, b))) ? judgeAppId(p => host.read(p), slug) : null;
+  const variablesFinding = judgeVariablesFinding(judgeVariablesSet(p => host.read(p), slug));
+  if (variablesFinding !== null) { findings.push(variablesFinding); }
   const pushModeFinding = (field: string, declared: string[], enforced: string[], unknown: string[]): void => {
     if (declared.length > 0) {
       findings.push({ severity: 'drift', field, declared: declared.join(', '), enforced: enforced.join(', ') });
@@ -1568,22 +1770,8 @@ export function verify(gs: GitStrategy, slug: string, stamp: boolean, host: Poli
     pushModeFinding(`${branch}.merge_mode`, modeDeclared.length > 0 ? [...modeDeclared, `(merge_mode: ${mergeMode(bg)})`] : [], modeEnforced, modeUnknown);
 
     if (checksManaged) {
-      const hostChecks = statusChecksOf(reading.rulesetRules);
-      const missing = contexts.filter(c => !hostChecks.some(h => h.context === c));
-      const eddBound = hostChecks.some(h => h.context === EDD_CHECK && typeof h.integration_id === 'number');
-      if (missing.length > 0 || !eddBound) {
-        const enforced: string[] = [hostChecks.length === 0
-          ? 'no required status checks'
-          : `required: ${hostChecks.map(h => typeof h.integration_id === 'number' ? `${h.context} (integration_id ${h.integration_id})` : h.context).join(', ')}`];
-        if (missing.length > 0) { enforced.push(`missing: ${missing.join(', ')}`); }
-        if (!eddBound && !missing.includes(EDD_CHECK)) { enforced.push(`${EDD_CHECK} has no integration_id`); }
-        findings.push({
-          severity: 'drift',
-          field: `${branch}.required_checks`,
-          declared: `required: ${contexts.join(', ')}; ${EDD_CHECK} with an integration_id`,
-          enforced: enforced.join('; '),
-        });
-      }
+      const finding = requiredChecksFinding(branch, contexts, statusChecksOf(reading.rulesetRules), judgeApp);
+      if (finding !== null) { findings.push(finding); }
     }
 
     // --- force-push / deletion guards ---
@@ -1670,7 +1858,8 @@ export function verify(gs: GitStrategy, slug: string, stamp: boolean, host: Poli
 
   const actionsFinding = actionsApprovalFinding(groups.find(g => mergesOnChecks(g.gs))?.gs ?? gs, host.read(`repos/${slug}/actions/permissions/workflow`) as ActionsWorkflowPermissions | null);
   if (actionsFinding) { findings.push(actionsFinding); }
-  const prtFinding = pullRequestTargetFinding(pullRequestTargetVerdict((repo as { visibility?: unknown }).visibility, readActionsPolicies((p, a) => host.read(p, a), slug)));
+  const visibility = (repo as { visibility?: unknown }).visibility;
+  const prtFinding = pullRequestTargetFinding(pullRequestTargetVerdict(visibility, visibility === 'public' ? readActionsPolicies((p, a) => host.read(p, a), slug) : null), host.evidence !== null);
   if (prtFinding) { findings.push(prtFinding); }
 
   // --- accepted divergences: declared drift the project has formally signed off ---
@@ -1828,6 +2017,7 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
     return 1;
   }
   const defaultBranch = typeof repo.default_branch === 'string' ? repo.default_branch : null;
+  const policyStep = actionsPolicyStep((repo as { visibility?: unknown }).visibility, host.evidence, () => readActionsPolicies((p, a) => host.read(p, a), slug));
 
   const groups = policyGroups(gs);
   const effs = groups.map(g => effectiveForApply(g.gs));
@@ -1837,13 +2027,28 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
 
   const contexts = requiredCheckContexts(host.evidence);
   let integrationId: number | null = null;
+  let eddIntegrationId: number | null = null;
   if (effs.some(e => statusChecksManaged(e))) {
-    const guard = evidenceGuard(gs, contexts, p => host.read(p), slug);
+    const app = applyJudgeApp(p => host.read(p), slug);
+    if ('problem' in app) {
+      log.err(app.problem);
+      return 1;
+    }
+    log.info(`judge's GitHub App id: ${app.id ?? 'none'}, from ${app.source}`);
+    const judgeApp = app.id;
+    if (judgeApp === null) { log.warn(noJudgeAppNote()); }
+    const guard = evidenceGuard(gs, contexts, p => host.read(p), slug, judgeApp);
     if (guard.error !== null) {
+      // The policy is what lets edd/evidence report at all, so it is created even when the ruleset waits for that report.
+      if (policyStep.action === 'create') {
+        reportActionsPolicy(policyStep);
+        if (sendActionsPolicy(slug, write, host) !== 0) { return 1; }
+      }
       log.err(guard.error);
       return 1;
     }
     integrationId = guard.integrationId;
+    eddIntegrationId = judgeApp;
   }
 
   const branches = protectedBranches(gs);
@@ -1868,7 +2073,7 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
     const elsewhere = branches.filter(b => !group.branches.includes(b)).map(toRef);
     const moved = hostInclude.filter(r => elsewhere.includes(r));
     const refs = planRefInclude(group.branches, hostInclude.filter(r => !moved.includes(r)), narrowRefs);
-    const rules = buildRules(effs[i], codeowners, currentRuleset?.rules ?? [], contexts, integrationId);
+    const rules = buildRules(effs[i], codeowners, currentRuleset?.rules ?? [], contexts, integrationId, eddIntegrationId);
     writes.push({ group, existing, current: existing ? currentRuleset?.rules ?? [] : [], refs, moved, rules });
   }
   const repoPatch: RepoSettingsPatch = Object.assign({}, ...writes.map((w, i) => repoSettingsPatch(effs[i], w.rules)));
@@ -1911,6 +2116,7 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
   else if (actionsHost === null) { console.log('  UNKNOWN — actions/permissions/workflow is not readable by this account; not written'); }
   else { console.log(actionsWrite ? `  ${JSON.stringify(actionsPatch)}` : '  <none> (can_approve_pull_request_reviews is already false)'); }
   console.log('');
+  reportActionsPolicy(policyStep);
 
   // Loosening check against every branch currently covered: the rules after apply are the strictest of every managed ruleset that still covers the branch.
   const after = [
@@ -1968,8 +2174,14 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
       console.log(JSON.stringify(body, null, 2));
       console.log('');
     }
+    if (policyStep.action === 'create') { sendActionsPolicy(slug, false, host); }
     log.info('Dry run. Re-run with --yes to write it.');
     return 0;
+  }
+
+  if (policyStep.action === 'create' && sendActionsPolicy(slug, true, host) !== 0) {
+    log.err(`No ruleset written: it would require ${EDD_CHECK}, which cannot run on pull_request_target without this policy, so every pull request would wait on a check that never reports. Fix the policy and re-run apply --yes.`);
+    return 1;
   }
 
   for (const { w, body } of bodies) {
@@ -2010,14 +2222,42 @@ export function apply(gs: GitStrategy, slug: string, write: boolean, allowLoosen
   return 0;
 }
 
-export function headChecksVerdict(contexts: string[], checkRunsBody: unknown): { green: string[], notGreen: string[] } {
+function reportActionsPolicy(step: ActionsPolicyStep): void {
+  console.log(pc.bold(`Actions policy (pull_request_target for ${EVIDENCE_WORKFLOW}):`));
+  if (step.action === 'create') { console.log(`  CREATE ${EVIDENCE_ACTIONS_POLICY.name}: ${step.reason}`); }
+  else if (step.action === 'unknown') { log.warn(`  not created: ${step.reason} (a 403 or 404 means this account or plan cannot read Actions policies)`); }
+  else if (step.action === 'blocked' && step.nameTaken) { log.warn(`  not created: ${step.reason}; an admin fixes that policy to cover ${EVIDENCE_WORKFLOW} with pull_request_target, or renames it (Settings > Actions > Policies)`); }
+  else if (step.action === 'blocked' && step.paused) { log.warn(`  not created: ${step.reason}; an admin enables it in Settings > Actions > Policies, apply never re-creates or re-enables a policy an admin paused`); }
+  else if (step.action === 'blocked') { log.warn(`  not created: ${step.reason}; apply never edits or deletes an existing policy, a repository admin adds the event to it`); }
+  else { console.log(`  <none>: ${step.reason}`); }
+  console.log('');
+}
+
+function sendActionsPolicy(slug: string, write: boolean, host: PolicyHost): number {
+  const path = `repos/${slug}/actions/policies`;
+  if (!write) {
+    console.log(pc.bold(`Actions policy payload (dry run — nothing sent): POST ${path}`));
+    console.log(JSON.stringify(EVIDENCE_ACTIONS_POLICY, null, 2));
+    console.log('');
+    return 0;
+  }
+  const sent = host.send('POST', path, EVIDENCE_ACTIONS_POLICY, ACTIONS_POLICY_API);
+  if (!sent.ok) {
+    log.err(`POST ${path} failed (a 403 or 404 means this account or plan cannot write Actions policies):`);
+    console.log(sent.error);
+    return 1;
+  }
+  log.ok(`POST ${path} succeeded.`);
+  return 0;
+}
+
+export function headChecksVerdict(contexts: string[], checkRunsBody: unknown, judgeApp: number | null = null): { green: string[], notGreen: string[] } {
   const runs = (checkRunsBody as { check_runs?: unknown } | null)?.check_runs;
-  const list = ((Array.isArray(runs) ? runs : []) as (CheckRun & { conclusion?: string | null, status?: string })[])
-    .filter(r => r?.app?.slug === 'github-actions');
+  const list = (Array.isArray(runs) ? runs : []) as (CheckRun & { conclusion?: string | null, status?: string })[];
   const green: string[] = [];
   const notGreen: string[] = [];
   for (const c of [...new Set(contexts)]) {
-    const latest = list.filter(r => r?.name === c).sort((a, b) => runStartedAt(b) - runStartedAt(a))[0];
+    const latest = list.filter(r => r?.name === c && (c === EDD_CHECK ? eddFromJudge(r, judgeApp) : r?.app?.slug === 'github-actions')).sort((a, b) => runStartedAt(b) - runStartedAt(a))[0];
     if (latest?.conclusion === 'success') { green.push(c); }
     else { notGreen.push(`${c} (${latest ? latest.conclusion ?? latest.status ?? 'pending' : 'never ran'})`); }
   }
@@ -2047,7 +2287,7 @@ export function baseStrategy(projectYaml: string | null): GitStrategy | null {
   try { doc = parseYaml(projectYaml); }
   catch { return null; }
   const gs = (doc as { git_strategy?: unknown } | null)?.git_strategy;
-  if (gs === undefined || gs === null) { return INHERITED_EVIDENCE_STRATEGY; }
+  if (gs === undefined || gs === null) { return INHERITED_DEFAULT_STRATEGY; }
   return typeof gs === 'object' && !Array.isArray(gs) ? gs as GitStrategy : null;
 }
 
@@ -2120,10 +2360,11 @@ function verifyMerge(base: string, head: string | null): number {
   }
   const sha = head ?? Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: REPO_ROOT, stdout: 'pipe' }).stdout.toString().trim();
   const rules = gh(`repos/${slug}/rules/branches/${base}`);
-  const guard = mergeGuard(rules);
+  const judgeApp = judgeAppId(p => gh(p), slug);
+  const guard = mergeGuard(rules, judgeApp);
   const contract = guard.ok ? null : evidenceAt(at);
   const runs = guard.ok || contract === null ? null : gh(`repos/${slug}/commits/${sha}/check-runs?per_page=100`);
-  const verdict = runs === null ? null : headChecksVerdict(requiredCheckContexts(contract), runs);
+  const verdict = runs === null ? null : headChecksVerdict(requiredCheckContexts(contract), runs, judgeApp);
   const prs = mode === 'human-approves' ? gh(`repos/${slug}/commits/${sha}/pulls`) as { number?: unknown, base?: { ref?: unknown } }[] | null : null;
   const pr = Array.isArray(prs) ? prs.find(p => typeof p?.number === 'number' && p.base?.ref === base) : undefined;
   const approved = pr ? approvedFromReviews(gh(`repos/${slug}/pulls/${pr.number as number}/reviews?per_page=100`), sha) : false;
@@ -2205,6 +2446,15 @@ function setupDeps(slug: string | null): SetupDeps {
       writeFileSync(join(REPO_ROOT, '.github', 'CODEOWNERS'), text);
     },
     applyHost: write => (slug === null ? 1 : apply(readStrategy(), slug, write, false, false)),
+    readFile: (path) => {
+      const full = join(REPO_ROOT, path);
+      return existsSync(full) ? readFileSync(full, 'utf8') : null;
+    },
+    exists: path => existsSync(join(REPO_ROOT, path)),
+    listFiles: () => {
+      const p = Bun.spawnSync(['git', 'ls-files', '-co', '--exclude-standard'], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' });
+      return p.exitCode === 0 ? p.stdout.toString().split('\n').map(f => f.trim()).filter(f => f !== '') : null;
+    },
   };
 }
 
@@ -2218,7 +2468,7 @@ function migrate(write: boolean): number {
   console.log(pc.bold('\nGit Policy Migrate'));
   console.log('='.repeat(50));
   if (gs) {
-    console.log(`Current:  direct_push_to_protected: ${gs.policy?.direct_push_to_protected ?? 'unset (reads as evidence)'}, merge_mode: ${gs.policy?.merge_mode ?? 'unset (reads as auto)'}`);
+    console.log(`Current:  direct_push_to_protected: ${gs.policy?.direct_push_to_protected ?? 'unset (reads as forbidden)'}, merge_mode: ${gs.policy?.merge_mode ?? 'unset (reads as auto)'}`);
   }
   console.log(`Verdict:  ${verdict.action}`);
   log.dim(verdict.note);
@@ -2299,7 +2549,9 @@ COMMANDS
                       preflight. An admin then sees the apply dry run and is asked
                       before anything is written to GitHub (default no); anyone
                       else gets a hand-off for an admin. Never loosens, never
-                      widens bypass actors.
+                      widens bypass actors. On a project whose strategy nobody
+                      chose yet, an evidence block nobody chose (none, or the
+                      template's) becomes the core contract; any other is kept.
   migrate             Print the migration verdict for git_strategy.policy and the
                       diff it would make. Dry-run unless --yes. A rewrite to
                       evidence is blocked until scripts/edd.ts and the edd
@@ -2326,7 +2578,10 @@ FLAGS
   --write-policy      (setup) write the answers to .agents/project.yaml without asking
   --preset <name>     (setup) fill push, merge and the delivery keys from a preset: continuous (the only one
                       selectable today); with more than one protected branch it also writes the
-                      branch_policy chain and a starter evidence.promote block
+                      branch_policy chain. A starter evidence.promote block only with --extras promote-tiers
+  --extras <a,b>      (setup) opt-in extras setup writes on request: promote-tiers (a starter
+                      evidence.promote block, depth preset with an integration branch only) and
+                      deployments (how to map evidence.github_environments; writes no mapping)
   --questions-json    (setup) print the questions with their defaults as JSON, and exit (a project whose
                       strategy is not chosen yet gets the delivery preset question first)
   --help              this text
@@ -2376,7 +2631,7 @@ function run(): void {
     if (workflowWarning) { log.warn(workflowWarning); }
     const read = strategyForVerify(existsSync(PROJECT_YAML) ? parseYaml(readFileSync(PROJECT_YAML, 'utf8')) : null);
     if (read.missingBlock) {
-      log.warn('No `git_strategy:` block in .agents/project.yaml: verify reads it as an inherited `evidence` policy on main (the push-policy Critical Rule), so drift only warns. Run the git-flow-master Strategy Setup to declare one.');
+      log.warn('No `git_strategy:` block in .agents/project.yaml: verify reads it as an inherited `forbidden` policy on main (the push-policy Critical Rule), so drift only warns. Run the git-flow-master Strategy Setup to declare one.');
     }
     gs = read.gs ?? readStrategy();
   }
@@ -2428,7 +2683,8 @@ export function planReport(gs: GitStrategy, evidence: EvidenceContract | null, c
     rules,
     repo_settings: repoSettingsPatch(eff, rules),
     actions_settings: actionsSettingsPatch(eff) ?? {},
-    integration_id: 'resolved by apply from the latest edd/evidence check run',
+    actions_policy: planActionsPolicy(evidence),
+    integration_id: 'edd/evidence: the id of the GitHub App of the judge, read from the EDD_APP_ID variable; every other check: the GitHub Actions app id, resolved by apply from the latest check run',
   }, null, 2);
 }
 
@@ -2457,7 +2713,8 @@ function groupedPlanReport(gs: GitStrategy, evidence: EvidenceContract | null, c
     })),
     repo_settings: Object.assign({}, ...blocks.map(b => repoSettingsPatch(b.eff, b.rules))) as RepoSettingsPatch,
     actions_settings: blocks.map(b => actionsSettingsPatch(b.eff)).find(p => p !== null) ?? {},
-    integration_id: 'resolved by apply from the latest edd/evidence check run',
+    actions_policy: planActionsPolicy(evidence),
+    integration_id: 'edd/evidence: the id of the GitHub App of the judge, read from the EDD_APP_ID variable; every other check: the GitHub Actions app id, resolved by apply from the latest check run',
     stale_rulesets: 'a ruleset named "EDD ..." that no group above names stays on the host: apply lists it and never deletes it',
     loosening: mapLoosening(gs).map(mapLooseningLine),
   }, null, 2);
