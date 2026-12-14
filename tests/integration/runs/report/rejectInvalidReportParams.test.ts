@@ -14,7 +14,7 @@ test.describe('BK-225: Report endpoint parameter validation', () => {
     steps = new RunFixtureSteps({ playwright });
     session = await steps.openOwnerSession({ reader: true });
     boundary = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.main.slug });
-    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project: boundary, recipe: RUN_FIXTURES.main.recipe });
+    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project: boundary, recipe: RUN_FIXTURES.main.recipe, window: RUN_FIXTURES.main.window });
   });
 
   test.afterAll(async () => {
@@ -22,9 +22,11 @@ test.describe('BK-225: Report endpoint parameter validation', () => {
   });
 
   const noExtraCheck = async (_body: unknown) => {};
+  const mainWindow = `date_to=${RUN_FIXTURES.main.window.dateTo}`;
 
   const rows: {
     query: string
+    windowed?: boolean
     expected: { status: 200 | 400 | 422, items?: number, nextCursor?: boolean }
     verify: (body: unknown) => Promise<void>
   }[] = [
@@ -32,17 +34,19 @@ test.describe('BK-225: Report endpoint parameter validation', () => {
     { query: 'status=running', expected: { status: 422 }, verify: noExtraCheck },
     {
       query: 'executor=agent&executor=agent',
+      windowed: true,
       expected: { status: 200, items: 27, nextCursor: false },
       verify: async (body) => {
         const page = body as RunReportPage;
         expect(page.totals).toEqual({ passed: 20, failed: 6, manual: 0, automated: 26 });
-        const [singleResponse, single] = await session.reader.runs.getReport({ projectId: boundary.id, query: { executor: ['agent'] } });
+        const [singleResponse, single] = await session.reader.runs.getReport({ projectId: boundary.id, query: { executor: ['agent'], date_to: [RUN_FIXTURES.main.window.dateTo] } });
         expect(singleResponse.status(), 'oracle: GET runs/report?executor=agent as owner PAT atc:read').toBe(200);
         expect(page.items.map(item => item.id)).toEqual(single.items.map(item => item.id));
       },
     },
     {
       query: 'mode=automated',
+      windowed: true,
       expected: { status: 200, items: 50, nextCursor: true },
       verify: async (body) => {
         const page = body as RunReportPage;
@@ -58,12 +62,13 @@ test.describe('BK-225: Report endpoint parameter validation', () => {
     { query: 'cursor=garbage', expected: { status: 400 }, verify: noExtraCheck },
   ];
 
-  for (const { query, expected, verify } of rows) {
+  for (const { query, windowed, expected, verify } of rows) {
     test(
       `BK-1983: should answer ${expected.status} when the report API is called with ${query} given a project with more than 50 runs`,
       { tag: ['@medium', '@regression'] },
       async () => {
-        const [, body] = await session.reader.runs.probeReportParameters({ projectId: boundary.id, query, expected });
+        const sent = windowed ? `${query}&${mainWindow}` : query;
+        const [, body] = await session.reader.runs.probeReportParameters({ projectId: boundary.id, query: sent, expected });
 
         await verify(body);
       },

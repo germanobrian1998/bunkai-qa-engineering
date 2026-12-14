@@ -1,4 +1,4 @@
-import type { JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RunRecipe, StepMark } from '@data/types';
+import type { JunitRoundTripRow, JunitTextRow, JunitVerdictRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
 
 export const RUN_REPORT_PAGE_SIZE = 50;
 
@@ -10,6 +10,7 @@ export const RUN_FIXTURES = {
       agent: { passed: 20, failed: 6, aborted: 1 },
       ci: { passed: 20, failed: 5, aborted: 1 },
     },
+    window: { dateTo: '2026-11-18' },
   },
   manualOnly: {
     slug: 'qa-bk-225-fixture-20261117-manual-only',
@@ -30,7 +31,7 @@ export const RUN_FIXTURES = {
     slug: 'kata-bk225-empty-runs',
     recipe: {},
   },
-} satisfies Record<string, { slug: string, recipe: RunRecipe }>;
+} satisfies Record<string, { slug: string, recipe: RunRecipe, window?: ReportWindow }>;
 
 export const DISPLAY_NAME_MESSAGES = {
   empty: 'The display name cannot be empty.',

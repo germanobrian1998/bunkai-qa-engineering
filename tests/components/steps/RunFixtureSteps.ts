@@ -1,4 +1,4 @@
-import type { FixtureProject, RunExecutor, RunOutcome, RunRecipe } from '@data/types';
+import type { FixtureProject, ReportWindow, RunExecutor, RunOutcome, RunRecipe } from '@data/types';
 import type { APIRequestContext, PlaywrightWorkerArgs } from '@playwright/test';
 import type { MeResponse } from '@schemas/auth.types';
 import type { CreateTokenBody } from '@schemas/workspace.types';
@@ -102,13 +102,20 @@ export class RunFixtureSteps extends TestContext {
     return { id: project.id, slug: args.slug, workspaceId: args.workspaceId };
   }
 
-  private async readComposition(args: { api: ApiFixture, role: string, project: FixtureProject }): Promise<Record<string, number>> {
+  private windowQuery(window?: ReportWindow): Record<string, string[]> {
+    if (!window) {
+      return {};
+    }
+    return { date_to: [window.dateTo] };
+  }
+
+  private async readComposition(args: { api: ApiFixture, role: string, project: FixtureProject, window?: ReportWindow }): Promise<Record<string, number>> {
     const counts: Record<string, number> = {};
     let cursor: string | null = null;
     do {
       const [response, page] = await args.api.runs.getReport({
         projectId: args.project.id,
-        query: cursor ? { cursor: [cursor] } : {},
+        query: cursor ? { ...this.windowQuery(args.window), cursor: [cursor] } : this.windowQuery(args.window),
       });
       expect(response.status(), `fixture composition: GET runs/report of ${args.project.slug} as ${args.role}`).toBe(200);
       for (const item of page.items) {
@@ -148,7 +155,7 @@ export class RunFixtureSteps extends TestContext {
     return counts;
   }
 
-  async assertComposition(args: { api: ApiFixture, role: string, project: FixtureProject, recipe: RunRecipe }): Promise<void> {
+  async assertComposition(args: { api: ApiFixture, role: string, project: FixtureProject, recipe: RunRecipe, window?: ReportWindow }): Promise<void> {
     const found = await this.readComposition(args);
     const expected = this.expectedComposition(args.recipe);
     if (JSON.stringify(Object.entries(found).sort()) !== JSON.stringify(Object.entries(expected).sort())) {

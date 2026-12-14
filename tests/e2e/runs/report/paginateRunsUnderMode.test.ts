@@ -13,7 +13,7 @@ test.describe('BK-225: Mode survives the 50-row page boundary', () => {
     steps = new RunFixtureSteps({ playwright });
     session = await steps.openOwnerSession({ reader: true });
     project = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.main.slug });
-    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe });
+    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe, window: RUN_FIXTURES.main.window });
   });
 
   test.afterAll(async () => {
@@ -25,6 +25,7 @@ test.describe('BK-225: Mode survives the 50-row page boundary', () => {
     { tag: ['@medium', '@regression'] },
     async ({ test: kata }) => {
       await kata.ui.runsReport.goto({ slug: project.slug, workspaceId: project.workspaceId });
+      await kata.ui.runsReport.applyDateWindow(RUN_FIXTURES.main.window);
       expect(await kata.ui.runsReport.readTotals()).toEqual({ passed: 47, failed: 14, manual: 10, automated: 51 });
 
       await kata.ui.runsReport.loadOlderRunsUnderMode({
@@ -33,7 +34,7 @@ test.describe('BK-225: Mode survives the 50-row page boundary', () => {
       });
 
       const uiTotals = await kata.ui.runsReport.readTotals();
-      const [reportResponse, report] = await session.reader.runs.getReport({ projectId: project.id, query: { executor: ['agent', 'ci'] } });
+      const [reportResponse, report] = await session.reader.runs.getReport({ projectId: project.id, query: { executor: ['agent', 'ci'], date_to: [RUN_FIXTURES.main.window.dateTo] } });
       expect(reportResponse.status(), 'oracle: GET runs/report?executor=agent,ci as owner PAT atc:read').toBe(200);
       expect(uiTotals).toEqual(report.totals);
       expect(uiTotals).toEqual({ passed: 40, failed: 11, manual: 0, automated: 51 });

@@ -4,7 +4,7 @@
 > Type: e2e (5 TCs, two of them hybrid UI + API) + integration (3 TCs, BK-2776 added after review)
 > Sprint: n/a (regression automation of a QA-tested Story)
 > Created: 2026-11-21
-> Status: approved, revised 2026-11-21 for frozen fixtures (ADR-1029); implemented
+> Status: approved, revised 2026-11-21 for frozen fixtures (ADR-1029); implemented; revised 2026-12-13 for the main fixture date window (section 4)
 > Code rule: no comments in code (Critical Rule #18). Only toolchain directives and one-line WHY a reader would get wrong. Page IDs, endpoints and counts live in this plan and the atc/*.md files, not in the code.
 
 ## 1. Ticket Summary
@@ -122,6 +122,8 @@ Literals derived from the recipes (counts of Passed and Failed only; aborted row
 | manual-only, Status Failed + Mode Automated | 0 | 1 | 0 | 1 | 1 |
 | manual-only, Status Aborted | 0 | 0 | 0 | 0 | 5 |
 | automated-onl, no filter (BK-1974 foreign) | 3 | 0 | 0 | 3 | 3 |
+
+Date window on the main fixture (revised 2026-12-13). On 2026-12-01 a manual session added 50 runs to `qa-bk-225-fixture-20261117` (human 5/24/6, agent 0/1/1, ci 2/11/0 passed/failed/aborted), and the nightly failed on `assertComposition` from 2026-12-02. All 64 frozen runs started on 2026-11-18, so every read that depends on the main recipe now sends `date_to=2026-11-18` (inclusive, `started_at` calendar day): the composition guard (every cursor page), the BK-1982 scoped-token read, the two BK-1983 200 rows with totals and their oracle, and, in the BK-1963 and BK-1967 UI flows, the report date inputs set before the first totals read, plus their API oracles. The literals in the table above are unchanged and hold inside the window. Not windowed: the BK-1983 date-validation and error rows, the `manualOnly`, `automatedOnly` and `empty` fixtures (`empty` must stay unwindowed: BK-1992 asserts that the project holds no run at all), and the BK-1974 `readAllRunIds` disjointness check. Accepted coverage loss: no exact-count assertion on the unfiltered first page of the main fixture. Rejected alternatives: an admin SQL delete of the 50 runs (needs a DB admin and leaves the fixture exposed) and a new workspace (community plan at 3/3 projects).
 
 Partitions no fixture can hold (`test.skip(true, reason)`, reported as a gap):
 - BK-1975 running run is not counted: no fixture holds a running run and one cannot be added without mutating a fixture.

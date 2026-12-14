@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-12-03T14:35:37.017Z",
+  "generatedAt": "2026-12-14T00:36:42.707Z",
   "components": {
     "api": [
       {
@@ -115,57 +115,57 @@
           {
             "id": "BK-1983",
             "method": "probeReportParameters",
-            "line": 338
+            "line": 340
           },
           {
             "id": "BK-2158",
             "method": "refuseRunFromArchivedTest",
-            "line": 373
+            "line": 375
           },
           {
             "id": "BK-2178",
             "method": "holdRunReadsAfterArchive",
-            "line": 386
+            "line": 388
           },
           {
             "id": "BK-2776",
             "method": "refuseReportWithoutValidCredential",
-            "line": 322
+            "line": 324
           },
           {
             "id": "BK-2883",
             "method": "readJunitWithRunStructure",
-            "line": 400
+            "line": 402
           },
           {
             "id": "BK-2884",
             "method": "readJunitWithStepVerdicts",
-            "line": 426
+            "line": 428
           },
           {
             "id": "BK-2891",
             "method": "readJunitWithEscapedText",
-            "line": 458
+            "line": 460
           },
           {
             "id": "BK-2895",
             "method": "readJunitWithoutPrivateData",
-            "line": 477
+            "line": 479
           },
           {
             "id": "BK-2896",
             "method": "readJunitAsAllowedCaller",
-            "line": 491
+            "line": 493
           },
           {
             "id": "BK-2897",
             "method": "refuseJunitToCaller",
-            "line": 503
+            "line": 505
           },
           {
             "id": "BK-2904",
             "method": "roundTripJunitThroughUpload",
-            "line": 523
+            "line": 525
           }
         ]
       },
@@ -367,17 +367,17 @@
           {
             "id": "BK-1963",
             "method": "filterRunsByMode",
-            "line": 132
+            "line": 142
           },
           {
             "id": "BK-1967",
             "method": "loadOlderRunsUnderMode",
-            "line": 156
+            "line": 166
           },
           {
             "id": "BK-1992",
             "method": "openEmptyProjectUnderMode",
-            "line": 184
+            "line": 194
           }
         ]
       },
