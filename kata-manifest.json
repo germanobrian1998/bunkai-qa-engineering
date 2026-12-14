@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-12-14T00:36:42.707Z",
+  "generatedAt": "2026-12-14T22:04:21.679Z",
   "components": {
     "api": [
       {
@@ -333,7 +333,7 @@
           {
             "id": "BK-2179",
             "method": "expectFiguresUnchangedAfterArchive",
-            "line": 59
+            "line": 60
           }
         ]
       },
