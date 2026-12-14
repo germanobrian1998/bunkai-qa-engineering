@@ -13,7 +13,7 @@ test.describe('BK-225: Mode filter presets', () => {
     steps = new RunFixtureSteps({ playwright });
     session = await steps.openOwnerSession({ reader: true });
     project = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.main.slug });
-    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe });
+    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe, window: RUN_FIXTURES.main.window });
   });
 
   test.afterAll(async () => {
@@ -31,6 +31,7 @@ test.describe('BK-225: Mode filter presets', () => {
       { tag: ['@high', '@regression'] },
       async ({ test: kata }) => {
         await kata.ui.runsReport.goto({ slug: project.slug, workspaceId: project.workspaceId });
+        await kata.ui.runsReport.applyDateWindow(RUN_FIXTURES.main.window);
         await expect(kata.ui.runsReport.rowsLocator()).toHaveCount(50);
         expect(await kata.ui.runsReport.readScopeLabel()).toMatch(/^50 runs loaded in current scope\s*·\s*more available$/);
 

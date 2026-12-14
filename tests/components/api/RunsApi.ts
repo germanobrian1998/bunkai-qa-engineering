@@ -1,4 +1,4 @@
-import type { JunitStructureExpectation, JunitTextExpectation, JunitVerdictExpectation, RunCiContext, RunReadsBaseline, RunReadsScope } from '@data/types';
+import type { JunitStructureExpectation, JunitTextExpectation, JunitVerdictExpectation, ReportWindow, RunCiContext, RunReadsBaseline, RunReadsScope } from '@data/types';
 import type { APIResponse } from '@playwright/test';
 import type { RunComparison, RunReportItem, RunReportPage, RunResponse, RunSubmissionBody, RunSubmissionResponse, RunUploadResponse, WorkspaceRun, WorkspaceRuns } from '@schemas/runs.types';
 import type { FinishRunBody, FinishRunResponse, MarkStepBody, MarkStepResponse, RunAbortBody, StartRunBody, StartRunResponse } from '@schemas/tests.types';
@@ -297,9 +297,11 @@ export class RunsApi extends ApiBase {
   async readReportWithScopedToken(args: {
     projectId: string
     hasAtcRead: boolean
+    window?: ReportWindow
   }): Promise<[APIResponse, RunReportPage | ErrorEnvelope]> {
+    const dates: Record<string, string[]> = args.window ? { date_to: [args.window.dateTo] } : {};
     const [response, body] = await this.apiGET<RunReportPage | ErrorEnvelope>(
-      `${this.reportPath(args.projectId)}?executor=agent`,
+      `${this.reportPath(args.projectId)}${this.toQueryString({ executor: ['agent'], ...dates })}`,
     );
 
     expect(response.status()).toBe(args.hasAtcRead ? 200 : 403);

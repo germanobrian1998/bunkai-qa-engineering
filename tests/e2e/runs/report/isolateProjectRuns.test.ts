@@ -17,7 +17,7 @@ test.describe('BK-225: Report is isolated to its project', () => {
     projectA = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.manualOnly.slug });
     sibling = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.main.slug });
     await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project: projectA, recipe: RUN_FIXTURES.manualOnly.recipe });
-    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project: sibling, recipe: RUN_FIXTURES.main.recipe });
+    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project: sibling, recipe: RUN_FIXTURES.main.recipe, window: RUN_FIXTURES.main.window });
   });
 
   test.afterAll(async () => {

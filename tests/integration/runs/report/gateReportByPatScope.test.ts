@@ -16,7 +16,7 @@ test.describe('BK-225: Report endpoint PAT scope gate', () => {
     steps = new RunFixtureSteps({ playwright });
     session = await steps.openOwnerSession({ reader: true });
     project = await steps.discoverProject({ api: session.owner, role: 'owner', workspaceId: session.workspaceId, slug: RUN_FIXTURES.main.slug });
-    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe });
+    await steps.assertComposition({ api: session.reader, role: 'owner PAT atc:read', project, recipe: RUN_FIXTURES.main.recipe, window: RUN_FIXTURES.main.window });
     writerApi = await steps.mintBearer({ owner: session.owner, workspaceId: session.workspaceId, scopes: ['run:execute'] });
   });
 
@@ -50,7 +50,7 @@ test.describe('BK-225: Report endpoint PAT scope gate', () => {
       async () => {
         const caller = hasAtcRead ? session.reader : writerApi;
 
-        const [, body] = await caller.runs.readReportWithScopedToken({ projectId: project.id, hasAtcRead });
+        const [, body] = await caller.runs.readReportWithScopedToken({ projectId: project.id, hasAtcRead, window: RUN_FIXTURES.main.window });
 
         verify(body);
       },

@@ -59,6 +59,10 @@ export type RunOutcome = RunReportItem['status'];
 export type RunVerdicts = Partial<Record<RunOutcome, number>>;
 export type RunRecipe = Partial<Record<RunExecutor, RunVerdicts>>;
 
+export interface ReportWindow {
+  dateTo: string
+}
+
 export interface FixtureProject {
   id: string
   slug: string

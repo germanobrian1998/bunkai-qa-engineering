@@ -1,3 +1,4 @@
+import type { ReportWindow } from '@data/types';
 import type { Locator } from '@playwright/test';
 import type { RunReportItem, RunReportPage, RunReportTotals } from '@schemas/runs.types';
 import type { TestContextOptions } from '@TestContext';
@@ -114,6 +115,15 @@ export class RunsReportPage extends UiBase {
     for (const id of ids) {
       await expect(this.page.getByTestId(`report-row-${id}`)).toBeVisible();
     }
+  }
+
+  @step
+  async applyDateWindow(window: ReportWindow): Promise<void> {
+    const { status } = await this.interceptResponse<unknown, RunReportPage>({
+      action: async () => this.page.getByTestId('report-filter-date-to').fill(window.dateTo),
+      urlPattern: new RegExp(String.raw`/runs/report\?(?:.*&)?date_to=${window.dateTo}(?:&|$)`),
+    });
+    expect(status, `date window: GET runs/report?date_to=${window.dateTo}`).toBe(200);
   }
 
   @step
