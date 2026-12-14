@@ -22,14 +22,15 @@ export class PlanFiguresPage extends UiBase {
 
   private async readPlan(args: { projectSlug: string, planId: string }): Promise<PlanFigure> {
     await this.page.goto(this.buildUrl(`/projects/${args.projectSlug}/plans/${args.planId}`), { waitUntil: 'commit' });
-    const progress = this.page.getByTestId('test-plan-progress');
+    const main = this.page.getByRole('main');
+    const progress = main.getByTestId('test-plan-progress');
     await expect(progress, 'the plan page shows its progress figures, not the empty or unavailable state').toBeVisible({ timeout: 30_000 });
-    const chips = await this.page.locator('[data-testid^="test-plan-progress-chip-"]').allTextContents();
+    const chips = await main.locator('[data-testid^="test-plan-progress-chip-"]').allTextContents();
     return {
-      percent: normalize(await this.page.getByTestId('test-plan-progress-percent').textContent() ?? ''),
-      passedLabel: normalize(await this.page.getByTestId('test-plan-progress-passed').textContent() ?? ''),
+      percent: normalize(await main.getByTestId('test-plan-progress-percent').textContent() ?? ''),
+      passedLabel: normalize(await main.getByTestId('test-plan-progress-passed').textContent() ?? ''),
       chips: chips.map(normalize),
-      note: normalize(await this.page.getByTestId('test-plan-progress-note').textContent() ?? ''),
+      note: normalize(await main.getByTestId('test-plan-progress-note').textContent() ?? ''),
     };
   }
 

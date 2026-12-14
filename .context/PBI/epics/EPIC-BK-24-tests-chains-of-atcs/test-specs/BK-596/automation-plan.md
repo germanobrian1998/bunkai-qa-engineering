@@ -469,6 +469,7 @@ Dependency graph: WP1 -> WP2 -> WP3 -> WP4 -> {WP5 -> WP6} -> {WP7, WP8} -> {WP9
 - Gap kept visible: the closed plan `progress_snapshot` "byte-identical" check has no DB or API path; the frozen figures rendered by the closed plan page stand in for it (spec.md OQ1).
 - Residue per run in staging: BK-2178 leaves 1 archived module with its story, criterion and ATC and 2 finished Runs of an archived Test; BK-2179 leaves 2 closed plans, 1 archived milestone and 2 archived Tests (one with a finished Run).
 - Both tests carry `@critical` and `@regression` to match the TC priority.
+- BK-2179 flake fix (nightly strict-mode violations, 7 of 14 runs to 2026-12-14): the plan page streams its content behind Suspense, so for a moment the streamed copy of `test-plan-progress` exists outside `<main>` next to the placed one inside it, and a page-wide `getByTestId` resolves to 2 elements. `PlanFiguresPage.readPlan` scopes every figure read to `getByRole('main')`; the milestone page renders server-side without Suspense and keeps its page-wide reads. Scenarios, ATC registry and assertions are unchanged.
 
 ### PR5a deviations (BK-2140, BK-2144, BK-2158)
 
