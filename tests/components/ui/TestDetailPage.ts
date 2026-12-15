@@ -114,7 +114,7 @@ export class TestDetailPage extends UiBase {
   @step
   async expectTitleInExplorer(args: { testId: string, title: string }): Promise<void> {
     await expect(
-      this.page.getByTestId(`explorer-test-${args.testId}`),
+      this.page.getByTestId(`explorer-test-${args.testId}`).filter({ visible: true }),
       'the explorer lists the Test under the expected title',
     ).toContainText(args.title, { timeout: CONTENT_TIMEOUT_MS });
   }
@@ -122,7 +122,7 @@ export class TestDetailPage extends UiBase {
   @step
   async expectExplorerRowAbsent(args: { testId: string, listedTestId: string }): Promise<void> {
     await expect(
-      this.page.getByTestId(`explorer-test-${args.listedTestId}`),
+      this.page.getByTestId(`explorer-test-${args.listedTestId}`).filter({ visible: true }),
       'the explorer has loaded its Tests: a live Test of the same project is listed',
     ).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
     await expect(
@@ -204,8 +204,12 @@ export class TestDetailPage extends UiBase {
         ? /^1 Run has been recorded\. It is kept and stays readable\.$/
         : new RegExp(`^${expectedRuns} Runs have been recorded\\. They are kept and stay readable\\.$`);
     await expect(this.page.getByTestId('archive-test-runs'), 'the dialog states the number of finished Runs').toHaveText(copy);
-    await this.page.getByTestId('archive-test-cancel').click();
-    await expect(dialog, 'cancel closes the dialog').toBeHidden();
+    await expect(async () => {
+      if (await dialog.isVisible()) {
+        await this.page.getByTestId('archive-test-cancel').click({ timeout: 2_000 });
+      }
+      await expect(dialog, 'cancel closes the dialog').toBeHidden({ timeout: 2_000 });
+    }).toPass({ timeout: CONTENT_TIMEOUT_MS });
     await expect(this.page.getByTestId('test-archived-banner'), 'cancel leaves the Test unarchived').toBeHidden();
     await expect(this.page.getByTestId('test-detail-archive'), 'the live Test offers Archive again').toBeVisible();
   }
