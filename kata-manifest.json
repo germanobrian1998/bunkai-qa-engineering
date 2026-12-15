@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-12-14T22:04:21.679Z",
+  "generatedAt": "2026-12-15T22:28:32.577Z",
   "components": {
     "api": [
       {
@@ -399,7 +399,7 @@
           {
             "id": "BK-2152",
             "method": "restoreFromBanner",
-            "line": 213
+            "line": 217
           },
           {
             "id": "BK-2187",

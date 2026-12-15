@@ -284,3 +284,7 @@ Round 3 outcomes:
 Recorded gaps:
 - BK-1975 has no independent DB oracle in regression. The recipe is read through the endpoint under test (`assertComposition`), and the database count check was a one-off at Code time (2026-11-21), so a drift that the endpoint hides would pass.
 - BK-1967 expects 53 rows under Mode Automated: 51 finished automated runs plus 2 aborted automated runs.
+
+## 11. Maintenance
+
+- Nightly strict-mode flake (2026-12-15, BK-1963, BK-1975, BK-1992): the runs page streams its content, and for a moment a hidden copy of `report-filters` sits next to the visible one, so the page-wide `getByTestId` in `RunsReportPage.goto` resolved to 2 elements. `goto` now waits on the visible copy only (`filter({ visible: true })`); two visible copies would still fail it. Scenarios, ATC registry and assertions are unchanged.
