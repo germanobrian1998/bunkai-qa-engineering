@@ -88,7 +88,7 @@ export class RunsReportPage extends UiBase {
       await this.page.context().addCookies([{ name: ACTIVE_WORKSPACE_COOKIE, value: args.workspaceId, url: this.baseUrl }]);
     }
     await this.page.goto(this.buildUrl(`/projects/${args.slug}/runs`));
-    await expect(this.page.getByTestId('report-filters')).toBeVisible();
+    await expect(this.page.getByTestId('report-filters').filter({ visible: true })).toBeVisible();
   }
 
   @step
