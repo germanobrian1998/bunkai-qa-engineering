@@ -29,19 +29,20 @@ export class RunsReportPage extends UiBase {
     super(options);
   }
 
+  private readonly visible = (testId: string | RegExp) => this.page.getByTestId(testId).filter({ visible: true });
   private readonly rows = () => this.page.getByTestId('report-rows').getByRole('row');
-  private readonly modeGroup = () => this.page.getByTestId('report-filter-mode');
-  private readonly modeButton = (mode: Mode) => this.page.getByTestId(`report-mode-${mode}`);
-  private readonly total = (name: ModeTotal | 'passed' | 'failed') => this.page.getByTestId(`report-total-${name}`);
-  private readonly loadOlder = () => this.page.getByTestId('report-load-older');
-  private readonly totalsGroup = () => this.page.getByTestId('report-totals');
+  private readonly modeGroup = () => this.visible('report-filter-mode');
+  private readonly modeButton = (mode: Mode) => this.visible(`report-mode-${mode}`);
+  private readonly total = (name: ModeTotal | 'passed' | 'failed') => this.visible(`report-total-${name}`);
+  private readonly loadOlder = () => this.visible('report-load-older');
+  private readonly totalsGroup = () => this.visible('report-totals');
 
   rowsLocator(): Locator {
     return this.rows();
   }
 
   totalChips(): Locator {
-    return this.page.getByTestId(/^report-total-/);
+    return this.visible(/^report-total-/);
   }
 
   totalsRegion(): Locator {
@@ -67,8 +68,8 @@ export class RunsReportPage extends UiBase {
   private async expectTotalChips(): Promise<void> {
     await expect(this.totalChips()).toHaveCount(TOTAL_CHIPS.length);
     for (const { id, label } of TOTAL_CHIPS) {
-      await expect(this.page.getByTestId(`report-total-${id}`)).toBeVisible();
-      await expect(this.page.getByTestId(`report-total-${id}`)).toHaveText(label);
+      await expect(this.visible(`report-total-${id}`)).toBeVisible();
+      await expect(this.visible(`report-total-${id}`)).toHaveText(label);
     }
     await expect(this.totalsGroup()).not.toContainText(/Aborted/);
   }
@@ -88,7 +89,7 @@ export class RunsReportPage extends UiBase {
       await this.page.context().addCookies([{ name: ACTIVE_WORKSPACE_COOKIE, value: args.workspaceId, url: this.baseUrl }]);
     }
     await this.page.goto(this.buildUrl(`/projects/${args.slug}/runs`));
-    await expect(this.page.getByTestId('report-filters').filter({ visible: true })).toBeVisible();
+    await expect(this.visible('report-filters')).toBeVisible();
   }
 
   @step
@@ -106,21 +107,21 @@ export class RunsReportPage extends UiBase {
   @step
   async readScopeLabel(): Promise<string> {
     await this.waitForReportLoaded();
-    return (await this.page.getByTestId('report-scope-label').innerText()).trim();
+    return (await this.visible('report-scope-label').innerText()).trim();
   }
 
   @step
   async expectRowsMatchIds(ids: string[]): Promise<void> {
     await expect(this.rows()).toHaveCount(ids.length);
     for (const id of ids) {
-      await expect(this.page.getByTestId(`report-row-${id}`)).toBeVisible();
+      await expect(this.visible(`report-row-${id}`)).toBeVisible();
     }
   }
 
   @step
   async applyDateWindow(window: ReportWindow): Promise<void> {
     const { status } = await this.interceptResponse<unknown, RunReportPage>({
-      action: async () => this.page.getByTestId('report-filter-date-to').fill(window.dateTo),
+      action: async () => this.visible('report-filter-date-to').fill(window.dateTo),
       urlPattern: new RegExp(String.raw`/runs/report\?(?:.*&)?date_to=${window.dateTo}(?:&|$)`),
     });
     expect(status, `date window: GET runs/report?date_to=${window.dateTo}`).toBe(200);
@@ -134,7 +135,7 @@ export class RunsReportPage extends UiBase {
   @step
   async applyStatus(status: Status): Promise<void> {
     await this.interceptResponse<unknown, RunReportPage>({
-      action: async () => this.page.getByTestId(`report-status-${status}`).click(),
+      action: async () => this.visible(`report-status-${status}`).click(),
       urlPattern: REPORT_REQUEST,
     });
   }
@@ -155,9 +156,9 @@ export class RunsReportPage extends UiBase {
       await expect(executorCells.reduce((all, cell) => all.or(cell))).toHaveCount(1);
     }
 
-    await expect(this.page.getByTestId('report-executor-human')).toHaveAttribute('aria-pressed', String(mode === 'manual'));
-    await expect(this.page.getByTestId('report-executor-agent')).toHaveAttribute('aria-pressed', String(mode === 'automated'));
-    await expect(this.page.getByTestId('report-executor-ci')).toHaveAttribute('aria-pressed', String(mode === 'automated'));
+    await expect(this.visible('report-executor-human')).toHaveAttribute('aria-pressed', String(mode === 'manual'));
+    await expect(this.visible('report-executor-agent')).toHaveAttribute('aria-pressed', String(mode === 'automated'));
+    await expect(this.visible('report-executor-ci')).toHaveAttribute('aria-pressed', String(mode === 'automated'));
     await expect(this.modeButton(mode)).toHaveAttribute('aria-pressed', 'true');
     await expect(this.modeGroup()).toHaveAttribute('data-mode-state', mode);
     await this.expectTotalChips();
@@ -199,7 +200,7 @@ export class RunsReportPage extends UiBase {
       await this.selectMode(mode);
     }
 
-    await expect(this.page.getByTestId('report-empty-no-runs').getByText(/^\s*No runs yet for this Project\s*$/)).toBeVisible();
+    await expect(this.visible('report-empty-no-runs').getByText(/^\s*No runs yet for this Project\s*$/)).toBeVisible();
     await expect(this.page.getByTestId('report-empty-no-match')).toBeHidden();
     await expect(this.page.getByTestId('report-empty-no-automated')).toBeHidden();
     await expect(this.modeGroup()).toHaveAttribute('data-mode-state', mode);
