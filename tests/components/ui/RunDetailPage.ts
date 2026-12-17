@@ -1,4 +1,5 @@
 import type { SeededRun } from '@data/types';
+import type { Download, Locator } from '@playwright/test';
 import type { TestContextOptions } from '@TestContext';
 
 import { ACTIVE_WORKSPACE_COOKIE, JUNIT_REPORT } from '@data/constants';
@@ -9,6 +10,7 @@ import { atc, step } from '@utils/decorators';
 
 const CONTENT_TIMEOUT_MS = 30_000;
 const TOAST_GONE_TIMEOUT_MS = 15_000;
+const DOWNLOAD_TRY_TIMEOUT_MS = 10_000;
 const STATUS_TOKEN = { passed: 'pass', failed: 'fail' } as const;
 
 export class RunDetailPage extends UiBase {
@@ -17,6 +19,19 @@ export class RunDetailPage extends UiBase {
   }
 
   private readonly downloadButton = () => this.page.getByTestId('runner-download-junit-button');
+
+  private async downloadOnClick(button: Locator, timeout?: number): Promise<Download> {
+    const [file] = await Promise.all([this.page.waitForEvent('download', { timeout }), button.click({ timeout })]);
+    return file;
+  }
+
+  private async downloadOnceHydrated(button: Locator): Promise<Download> {
+    let file: Download | undefined;
+    await expect(async () => {
+      file = await this.downloadOnClick(button, DOWNLOAD_TRY_TIMEOUT_MS);
+    }, 'a click on the hydrated download button starts the download').toPass({ timeout: CONTENT_TIMEOUT_MS });
+    return file!;
+  }
 
   @step
   async goto(args: { projectSlug: string, workspaceId: string, runId: string }): Promise<void> {
@@ -81,9 +96,7 @@ export class RunDetailPage extends UiBase {
         await expect(this.page.getByText(JUNIT_REPORT.toastTitle), `the toast of attempt ${attempt - 1} is gone`).toBeHidden({ timeout: TOAST_GONE_TIMEOUT_MS });
       }
       await expect(download).toBeEnabled();
-      const saved = this.page.waitForEvent('download');
-      await download.click();
-      const file = await saved;
+      const file = attempt === 1 ? await this.downloadOnceHydrated(download) : await this.downloadOnClick(download);
       expect(file.suggestedFilename(), `attempt ${attempt} saves the named file`).toBe(args.expectedFilename);
       await expect(this.page.getByText(JUNIT_REPORT.toastTitle), `attempt ${attempt} is confirmed by a toast`).toBeVisible();
       await expect(this.page.getByText(`Saved as ${args.expectedFilename}.`), `attempt ${attempt} names the saved file`).toBeVisible();

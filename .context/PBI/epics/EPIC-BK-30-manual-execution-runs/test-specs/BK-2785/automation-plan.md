@@ -271,3 +271,7 @@ Test-level assertions: none beyond the ATC. The two Examples rows (first, second
 ## 10. Review Findings (Phase 3)
 
 Pending. Filled after Code and Review.
+
+### Maintenance (2026-12-17 nightly: BK-2880)
+
+- BK-2880 timed out waiting for the download on its first click: the CI trace has no request to `/api/v1/runs/<id>/junit` and the button stayed idle with no toast, so the click landed before the page hydrated (`goto` waits on `commit`, and `toBeEnabled` passes on server-rendered markup). `RunDetailPage.downloadReportAndConfirmByName` now retries the first click until it starts a download (`toPass`, 10 s per try within `CONTENT_TIMEOUT_MS`); the second click is unchanged. The filename and toast assertions are unchanged, and a button that never downloads still fails.
