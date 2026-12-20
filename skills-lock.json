@@ -8,8 +8,8 @@
       "sourceType": "github"
     },
     "diagram-design": {
-      "commit": "f2013f5efdaedc65706aaf4fecedce7687c1223e",
-      "computedHash": "de5be5b1c212c6f33c8d017b350c8f69f079068297c5ec709381301df4d79e89",
+      "commit": "95425ddeaa260935288e498ac36f1a8a7cbd90e6",
+      "computedHash": "410524d876fe4b2c26443ce523d23cf5bffa500a49f9ec840de7d527d343f36a",
       "skillPath": "skills/diagram-design/SKILL.md",
       "source": "cathrynlavery/diagram-design",
       "sourceType": "github"
@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "resend-cli": {
-      "commit": "65076ed4dbfc3c3d1635f0e112538b0e4effabfc",
-      "computedHash": "8b269f6768d71bee445159021600f45bd8b2fa2c830f945356b48f350683bde0",
+      "commit": "e37e4c923229999704626da79891910c1e28a9b8",
+      "computedHash": "39079e008a42eb9c84ea69c7b18c00a5d3c9e4b3d20d921a3777ca426143aa21",
       "skillPath": "skills/resend-cli/SKILL.md",
       "source": "resend/resend-skills",
       "sourceType": "github"

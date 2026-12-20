@@ -264,3 +264,6 @@ __pycache__/
 
 # ----- 2026-12-03 (sync) -----
 .agents/skills/dbhub/
+
+# ----- 2026-12-20 (sync) -----
+.github/copilot/settings.local.json
