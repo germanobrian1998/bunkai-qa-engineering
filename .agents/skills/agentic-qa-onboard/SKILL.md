@@ -244,7 +244,7 @@ The authority is `.agents/jira-workflows.json`. The names below are copied from 
 Backlog → Shift-Left QA → Ready For Dev → In Progress → In Review → Ready For QA → In Test → QA Approved → Ready For Release → Deployed to Production
 ```
 
-`/shift-left-testing` drives the upstream transitions (Backlog → Shift-Left QA → Ready For Dev) and `/sprint-testing` the downstream ones (Ready For QA → In Test → QA Approved). PO and Dev lead drive the middle leg (Ready For Dev → In Progress → In Review). A defect found in test sends the story `In Test → BLOCKED` (transition `defect reported`); `ABORTED` is the other terminal.
+The PO moves a refined Story Backlog → Shift-Left QA, `/shift-left-testing` takes it Shift-Left QA → Ready For Dev and `/sprint-testing` the downstream ones (Ready For QA → In Test → QA Approved). PO and Dev lead drive the middle leg (Ready For Dev → In Progress → In Review). A defect found in test sends the story `In Test → BLOCKED` (transition `defect reported`); `ABORTED` is the other terminal.
 
 Bugs found during QA go `Open → In Progress → In Review → Ready For QA → Closed`, and the `ReTest Passed` transition closes one after the fix is verified. Non-fix terminals: `Deferred`, `Duplicated`, `Enhancement`, `Cannot Reproduce`, `REJECTED`, `ABORTED`.
 
@@ -388,6 +388,12 @@ An installed skill needs a loader, or it should not be installed. An install tha
 | `diagnosing-bugs` | upex-galaxy/agentic-user-skills | `/sprint-testing` (`sprint-testing/SKILL.md`, the bug retest Execute step; `sprint-testing/references/session-entry-points.md` Step 1.7) and `/regression-testing` (`regression-testing/SKILL.md` Step 4, and `regression-testing/references/failure-classification.md` §6), for diagnosis only. Not installed: the step runs inline |
 | `teach` | upex-galaxy/agentic-user-skills | user-invoked only. `/teach` is manual (`disable-model-invocation`), so no flow loads it; the teaching mode of this skill tells a person to type it for a multi-session course |
 | `agent-orchestration` | upex-galaxy/agentic-user-skills | the `orca` row of `.agents/instructions/agent-tool-resolution.md` §6.5 and its `[ORCHESTRATION_TOOL]` row, before any orchestration command; `/sprint-conductor` boot Step 1. This repo's own fleet parts load beside it: `agentic-qa-core/references/fleet-launch-seam.md`, `fleet-provisioning.md`, `fleet-project-profile.md` |
+| `technical-writing` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; its own description brings it in when a person asks to write or review docs, an RFC, a README, a PR description or a commit message |
+| `illustrate` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; it builds a self-contained HTML page when a person asks to illustrate or teach a topic |
+| `secret-management` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; Critical Rule #1 stays the binding rule, and this skill is the how-to when a person pastes a secret or sets up a secret manager |
+| `cli-expertise` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; its own description brings it in before running a CLI whose command or flags are unknown, or after an unknown-flag failure |
+| `research` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; a person asks for a researched question with cited findings saved to a repo file |
+| `showtime` | upex-galaxy/agentic-user-skills | user-invoked only. No flow loads it; a person asks for a live whiteboard lesson (Cinema Mode), also the live choice inside `illustrate` |
 
 The project-level community skills (the `PROJECT_LEVEL_SKILLS` array of `cli/install.ts`) install into `.agents/skills/` and are not committed. `skill-creator`, among them, builds every skill this repo scaffolds: `/framework-development` loads it when the change is a skill, and `project-context` mode `context-skill` loads it for a consumer's `<aspect>-context`. Both scaffold from `agentic-qa-core/references/skill-scaffold.md`.
 
