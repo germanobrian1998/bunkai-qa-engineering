@@ -470,6 +470,7 @@ Dependency graph: WP1 -> WP2 -> WP3 -> WP4 -> {WP5 -> WP6} -> {WP7, WP8} -> {WP9
 - Residue per run in staging: BK-2178 leaves 1 archived module with its story, criterion and ATC and 2 finished Runs of an archived Test; BK-2179 leaves 2 closed plans, 1 archived milestone and 2 archived Tests (one with a finished Run).
 - Both tests carry `@critical` and `@regression` to match the TC priority.
 - BK-2179 flake fix (nightly strict-mode violations, 7 of 14 runs to 2026-12-14): the plan page streams its content behind Suspense, so for a moment the streamed copy of `test-plan-progress` exists outside `<main>` next to the placed one inside it, and a page-wide `getByTestId` resolves to 2 elements. `PlanFiguresPage.readPlan` scopes every figure read to `getByRole('main')`; the milestone page renders server-side without Suspense and keeps its page-wide reads. Scenarios, ATC registry and assertions are unchanged.
+- BK-2150 flake fix (nightly 2026-12-23 and manual run 51456527513, strict-mode violation on `traceability-atc-row-<atcId>`): the traceability page renders the chain behind Suspense, so the streamed hidden copy of each ATC row sits outside `<main>` next to the placed one, and a page-wide `getByTestId` resolves to 2 elements. `TraceabilityPage.expectArchivedTestAsEvidence` reads each row inside `getByRole('main')`. The API precondition already proves the chain holds each ATC once. Scenarios, ATC registry and assertions are unchanged.
 
 ### PR5a deviations (BK-2140, BK-2144, BK-2158)
 

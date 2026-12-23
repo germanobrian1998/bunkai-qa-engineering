@@ -30,7 +30,7 @@ export class TraceabilityPage extends UiBase {
     const { projectSlug, workspaceId, storyId, testTitle, rows } = args;
     await this.goto({ projectSlug, workspaceId, storyId });
     for (const { atcId, atcTitle } of rows) {
-      const row = this.page.getByTestId(`traceability-atc-row-${atcId}`);
+      const row = this.page.getByRole('main').getByTestId(`traceability-atc-row-${atcId}`);
       await expect(row, `the chain lists the row of ATC ${atcTitle}`).toBeVisible({ timeout: CONTENT_TIMEOUT_MS });
       await expect(row, 'the row is the row of that ATC').toContainText(atcTitle);
       await expect(row, 'the row names the Test that chains the ATC').toContainText(testTitle);
