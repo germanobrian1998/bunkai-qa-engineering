@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-12-23T23:05:05.347Z",
+  "generatedAt": "2026-12-31T18:01:58.496Z",
   "components": {
     "api": [
       {
@@ -91,6 +91,43 @@
         "file": "PlansApi.ts",
         "relativePath": "tests/components/api/PlansApi.ts",
         "atcs": []
+      },
+      {
+        "name": "RunUploadsApi",
+        "file": "RunUploadsApi.ts",
+        "relativePath": "tests/components/api/RunUploadsApi.ts",
+        "atcs": [
+          {
+            "id": "BK-3468",
+            "method": "recordUploadedCiDetails",
+            "line": 59
+          },
+          {
+            "id": "BK-3479",
+            "method": "refuseUploadWithInvalidDetail",
+            "line": 69
+          },
+          {
+            "id": "BK-3483",
+            "method": "refuseUploadToCaller",
+            "line": 87
+          },
+          {
+            "id": "BK-3492",
+            "method": "replayUploadUnderSameKey",
+            "line": 101
+          },
+          {
+            "id": "BK-3493",
+            "method": "refuseRetryWithOtherDetails",
+            "line": 110
+          },
+          {
+            "id": "BK-3496",
+            "method": "readCiDetailsOnSurface",
+            "line": 120
+          }
+        ]
       },
       {
         "name": "RunsApi",
@@ -367,17 +404,22 @@
           {
             "id": "BK-1963",
             "method": "filterRunsByMode",
-            "line": 143
+            "line": 154
           },
           {
             "id": "BK-1967",
             "method": "loadOlderRunsUnderMode",
-            "line": 167
+            "line": 178
           },
           {
             "id": "BK-1992",
             "method": "openEmptyProjectUnderMode",
-            "line": 195
+            "line": 206
+          },
+          {
+            "id": "BK-3470",
+            "method": "uploadResultsWithCiDetails",
+            "line": 221
           }
         ]
       },
@@ -505,6 +547,7 @@
       "relativePath": "tests/components/steps/TestSeedSteps.ts",
       "methods": [
         "ensureEnvironment",
+        "seedCiUpload",
         "seedClosedRun",
         "seedInState",
         "seedIsolatedModule",
@@ -519,9 +562,9 @@
     }
   ],
   "summary": {
-    "totalComponents": 22,
-    "totalATCs": 55,
-    "apiComponents": 12,
+    "totalComponents": 23,
+    "totalATCs": 62,
+    "apiComponents": 13,
     "uiComponents": 10,
     "stepsModules": 6
   }

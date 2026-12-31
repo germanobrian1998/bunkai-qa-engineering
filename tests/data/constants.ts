@@ -1,4 +1,5 @@
-import type { JunitRoundTripRow, JunitTextRow, JunitVerdictRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
+import type { ConflictRow, InvalidDetailRow, JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RecordDetailsRow, ReplayRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
+import type { CiDetailsRead } from '@schemas/runs.types';
 
 export const RUN_REPORT_PAGE_SIZE = 50;
 
@@ -260,4 +261,84 @@ export const JUNIT_ROUND_TRIP_ROWS: JunitRoundTripRow[] = [
   { label: 'a Run with one skipped Not run testcase', steps: [[PASSED], [PENDING]], close: { kind: 'finish', verdict: 'failed' }, verdict: 'failed' },
   { label: 'an Aborted Run', steps: [[PASSED], [PENDING]], close: { kind: 'abort', reason: JUNIT_REPORT.abortReason }, verdict: 'failed' },
   { label: 'a Passed Run finished with one step never executed', steps: [[PASSED], [PENDING]], close: { kind: 'finish', verdict: 'passed' }, verdict: 'failed' },
+];
+
+export const CI_DETAILS = {
+  commit: 'a1b2c3d',
+  branch: 'feature/checkout-discounts',
+  pipeline_name: 'nightly-regression',
+  pipeline_url: 'https://ci.acme.dev/p/42',
+} as const;
+
+const { commit, branch, pipeline_name, pipeline_url } = CI_DETAILS;
+
+export const NO_CI_DETAILS: CiDetailsRead = { commit: null, branch: null, pipeline_name: null, pipeline_url: null };
+
+const LONGEST_DETAILS = {
+  commit: 'd'.repeat(64),
+  branch: 'é'.repeat(255),
+  pipeline_name: 'ñ'.repeat(100),
+  pipeline_url: 'https://ci.acme.dev/'.padEnd(2048, 'p'),
+} as const;
+
+const RESERVED_DETAILS = {
+  branch: 'release/v2+hotfix&x=1#é',
+  pipeline_url: 'https://ci.acme.dev/p/42?job=7&attempt=2#log',
+} as const;
+
+export const RECORD_DETAILS_ROWS: RecordDetailsRow[] = [
+  { label: 'the four details', sent: CI_DETAILS, stored: CI_DETAILS },
+  { label: 'only commit', sent: { commit }, stored: { ...NO_CI_DETAILS, commit } },
+  { label: 'only branch', sent: { branch }, stored: { ...NO_CI_DETAILS, branch } },
+  { label: 'only pipeline_name', sent: { pipeline_name }, stored: { ...NO_CI_DETAILS, pipeline_name } },
+  { label: 'only pipeline_url', sent: { pipeline_url }, stored: { ...NO_CI_DETAILS, pipeline_url } },
+  { label: 'commit and pipeline_url', sent: { commit, pipeline_url }, stored: { ...NO_CI_DETAILS, commit, pipeline_url } },
+  { label: 'branch and pipeline_name', sent: { branch, pipeline_name }, stored: { ...NO_CI_DETAILS, branch, pipeline_name } },
+  { label: 'commit, branch and pipeline_name', sent: { commit, branch, pipeline_name }, stored: { ...NO_CI_DETAILS, commit, branch, pipeline_name } },
+  { label: 'no details', sent: {}, stored: NO_CI_DETAILS },
+  { label: 'an upper-case commit', sent: { commit: 'A1B2C3D' }, stored: { ...NO_CI_DETAILS, commit: 'a1b2c3d' } },
+  { label: 'a branch with outer spaces', sent: { branch: '  feature/checkout-discounts  ' }, stored: { ...NO_CI_DETAILS, branch: 'feature/checkout-discounts' } },
+  { label: 'a pipeline_name with outer spaces', sent: { pipeline_name: '  nightly  ' }, stored: { ...NO_CI_DETAILS, pipeline_name: 'nightly' } },
+  { label: 'a tag name as branch', sent: { branch: 'v2.4.0' }, stored: { ...NO_CI_DETAILS, branch: 'v2.4.0' } },
+  { label: 'reserved and accented characters', sent: RESERVED_DETAILS, stored: { ...NO_CI_DETAILS, ...RESERVED_DETAILS } },
+  { label: 'the four at maximum length', sent: LONGEST_DETAILS, stored: LONGEST_DETAILS },
+];
+
+const URL_USER = 'kata-user';
+const URL_SECRET = 'kata-made-up-secret';
+
+export const INVALID_DETAIL_ROWS: InvalidDetailRow[] = [
+  { label: 'a commit that is not hexadecimal', field: 'commit', value: 'zz!' },
+  { label: 'a commit of valid length that is not hexadecimal', field: 'commit', value: 'zzzzzzz' },
+  { label: 'a javascript pipeline_url', field: 'pipeline_url', value: 'javascript:alert(1)' },
+  { label: 'an ftp pipeline_url', field: 'pipeline_url', value: 'ftp://ci.acme.dev/p/42' },
+  { label: 'a pipeline_url without scheme', field: 'pipeline_url', value: 'ci.acme.dev/p/42' },
+  { label: 'a pipeline_url with user and secret', field: 'pipeline_url', value: `https://${URL_USER}:${URL_SECRET}@ci.acme.dev/p/42`, secrets: [URL_USER, URL_SECRET] },
+  { label: 'a pipeline_url with user only', field: 'pipeline_url', value: `https://${URL_USER}@ci.acme.dev/p/42`, secrets: [URL_USER] },
+  { label: 'an empty commit', field: 'commit', value: '' },
+  { label: 'an empty branch', field: 'branch', value: '' },
+  { label: 'an empty pipeline_name', field: 'pipeline_name', value: '' },
+  { label: 'an empty pipeline_url', field: 'pipeline_url', value: '' },
+  { label: 'a commit of only spaces', field: 'commit', value: '   ' },
+  { label: 'a branch of only spaces', field: 'branch', value: '   ' },
+  { label: 'a pipeline_name of only spaces', field: 'pipeline_name', value: '   ' },
+  { label: 'a pipeline_url of only spaces', field: 'pipeline_url', value: '   ' },
+  { label: 'a commit with a line feed inside', field: 'commit', value: 'a1b2\nc3d' },
+  { label: 'a branch with a line feed inside', field: 'branch', value: 'feature/checkout\ndiscounts' },
+  { label: 'a branch with a carriage return inside', field: 'branch', value: 'feature/checkout\rdiscounts' },
+  { label: 'a branch with U+2028 inside', field: 'branch', value: 'feature/checkout\u2028discounts' },
+  { label: 'a pipeline_name ending in a bell', field: 'pipeline_name', value: 'nightly\u0007' },
+  { label: 'a pipeline_url with a line feed inside', field: 'pipeline_url', value: 'https://ci.acme.dev/p\n/42' },
+];
+
+export const REPLAY_ROWS: ReplayRow[] = [
+  { label: 'the same branch', first: { branch }, retry: { branch }, stored: { ...NO_CI_DETAILS, branch } },
+  { label: 'no details both times', first: {}, retry: {}, stored: NO_CI_DETAILS },
+  { label: 'an upper-case commit and a branch with outer spaces', first: { commit, branch }, retry: { commit: 'A1B2C3D', branch: '  feature/checkout-discounts  ' }, stored: { ...NO_CI_DETAILS, commit, branch } },
+];
+
+export const CONFLICT_ROWS: ConflictRow[] = [
+  { label: 'another branch', retry: { branch: 'main' } },
+  { label: 'no details', retry: {} },
+  { label: 'the same branch plus a commit', retry: { branch, commit } },
 ];

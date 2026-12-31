@@ -8,7 +8,7 @@
  *   api/schemas/{domain}.types.ts → import from '@schemas/{domain}.types'
  */
 
-import type { RunComparison, RunReportItem, RunReportPage, WorkspaceRun } from '@schemas/runs.types';
+import type { CiDetails, CiDetailsRead, RunComparison, RunReportItem, RunReportPage, WorkspaceRun } from '@schemas/runs.types';
 import type { FinishRunBody, GetTestResponse, MarkStepBody } from '@schemas/tests.types';
 
 // ============================================
@@ -260,4 +260,45 @@ export interface JunitRoundTripRow {
   steps: StepMark[][]
   close: ClosedRunRecipe['close']
   verdict: FinishRunBody['verdict']
+}
+
+export interface UploadRequest {
+  testId: string
+  environmentName: string
+  xml: string
+  details?: CiDetails
+  idempotencyKey?: string
+}
+
+export interface SeededCiUpload {
+  runId: string
+  projectId: string
+  upload: UploadRequest
+}
+
+export type RunReadSurface = 'detail' | 'history' | 'report' | 'compare';
+
+export interface RecordDetailsRow {
+  label: string
+  sent: CiDetails
+  stored: CiDetailsRead
+}
+
+export interface InvalidDetailRow {
+  label: string
+  field: keyof CiDetails
+  value: string
+  secrets?: string[]
+}
+
+export interface ReplayRow {
+  label: string
+  first: CiDetails
+  retry: CiDetails
+  stored: CiDetailsRead
+}
+
+export interface ConflictRow {
+  label: string
+  retry: CiDetails
 }

@@ -1,6 +1,6 @@
 import type { ReportWindow } from '@data/types';
 import type { Locator } from '@playwright/test';
-import type { RunReportItem, RunReportPage, RunReportTotals } from '@schemas/runs.types';
+import type { CiDetails, RunReportItem, RunReportPage, RunReportTotals, RunUploadResponse } from '@schemas/runs.types';
 import type { TestContextOptions } from '@TestContext';
 import type { InterceptedData } from '@ui/UiBase';
 
@@ -14,6 +14,8 @@ type Status = Exclude<RunReportItem['status'], 'running'>;
 type ModeTotal = 'manual' | 'automated';
 
 const REPORT_REQUEST = /\/runs\/report\?/;
+const UPLOAD_REQUEST = /\/runs\/uploads\?/;
+const DIALOG_TIMEOUT_MS = 30_000;
 const EXECUTORS_BY_MODE: Record<Mode, string[]> = { all: [], manual: ['human'], automated: ['agent', 'ci'] };
 const MODE_LABEL: Record<Exclude<Mode, 'all'>, string> = { manual: 'Manual', automated: 'Automated' };
 const EXECUTOR_LABELS: Record<Exclude<Mode, 'all'>, string[]> = { manual: ['Human'], automated: ['Agent', 'CI'] };
@@ -90,6 +92,15 @@ export class RunsReportPage extends UiBase {
     }
     await this.page.goto(this.buildUrl(`/projects/${args.slug}/runs`));
     await expect(this.visible('report-filters')).toBeVisible();
+  }
+
+  private async openUploadDialog(): Promise<void> {
+    await expect(async () => {
+      if (await this.page.getByTestId('ci-upload-dialog').isHidden()) {
+        await this.page.getByTestId('ci-upload-open').click();
+      }
+      await expect(this.page.getByTestId('ci-upload-dialog')).toBeVisible({ timeout: 2_000 });
+    }, 'a click on the hydrated upload button opens the dialog').toPass({ timeout: DIALOG_TIMEOUT_MS });
   }
 
   @step
@@ -205,5 +216,38 @@ export class RunsReportPage extends UiBase {
     await expect(this.page.getByTestId('report-empty-no-automated')).toBeHidden();
     await expect(this.modeGroup()).toHaveAttribute('data-mode-state', mode);
     await expect(this.modeButton(mode)).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  @atc('BK-3470')
+  async uploadResultsWithCiDetails(args: {
+    slug: string
+    workspaceId: string
+    testId: string
+    environmentName: string
+    xml: string
+    details: Required<CiDetails>
+  }): Promise<string> {
+    const { details } = args;
+    await this.goto({ slug: args.slug, workspaceId: args.workspaceId });
+    await this.openUploadDialog();
+    await this.page.getByTestId('ci-upload-test').selectOption(args.testId);
+    await this.page.getByTestId('ci-upload-env').selectOption(args.environmentName);
+    await this.page.getByTestId('ci-upload-input').setInputFiles({ name: 'report.xml', mimeType: 'text/xml', buffer: Buffer.from(args.xml) });
+    await expect(this.page.getByTestId('ci-upload-step-map')).toBeVisible({ timeout: DIALOG_TIMEOUT_MS });
+    await this.page.getByTestId('ci-upload-continue').click();
+    await expect(this.page.getByTestId('ci-upload-step-confirm')).toBeVisible();
+
+    await this.page.getByTestId('ci-upload-commit').fill(details.commit);
+    await this.page.getByTestId('ci-upload-branch').fill(details.branch);
+    await this.page.getByTestId('ci-upload-pipeline-name').fill(details.pipeline_name);
+    await this.page.getByTestId('ci-upload-pipeline-url').fill(details.pipeline_url);
+    const { status, responseBody } = await this.interceptResponse<unknown, RunUploadResponse>({
+      action: async () => this.page.getByTestId('ci-upload-create').click(),
+      urlPattern: UPLOAD_REQUEST,
+    });
+
+    expect(status, 'the run is created from the file').toBe(201);
+    await expect(this.page.getByTestId('ci-upload-dialog')).toBeHidden();
+    return responseBody!.run.id;
   }
 }

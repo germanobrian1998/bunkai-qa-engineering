@@ -149,6 +149,18 @@ export class DataFactory {
     return `https://ci.example.test/pipelines/${faker.string.uuid()}`;
   }
 
+  static createJunitReport(): string {
+    return `<?xml version="1.0" encoding="UTF-8"?><testsuite name="kata" tests="1"><testcase classname="kata" name="${faker.string.uuid()}" time="1"/></testsuite>`;
+  }
+
+  static createBranchName(): string {
+    return `feature/${faker.string.uuid()}`;
+  }
+
+  static createIdempotencyKey(): string {
+    return faker.string.uuid();
+  }
+
   static createInvalidToken(): string {
     return `bk_pat_${faker.string.alphanumeric(12)}.${faker.string.alphanumeric(40)}`;
   }

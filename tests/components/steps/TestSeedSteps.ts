@@ -1,6 +1,7 @@
 import type { ApiFixture } from '@ApiFixture';
 
-import type { ClosedRunRecipe, ExpectedRunAtc, ExpectedRunStep, IsolatedArena, PlanFigureSeed, RunHistorySeed, SeededClosedRun, SeededRun, SeededTest, TestLifecycleArena } from '@data/types';
+import type { ClosedRunRecipe, ExpectedRunAtc, ExpectedRunStep, IsolatedArena, PlanFigureSeed, RunHistorySeed, SeededCiUpload, SeededClosedRun, SeededRun, SeededTest, TestLifecycleArena } from '@data/types';
+import type { CiDetails } from '@schemas/runs.types';
 import { PLAN_FIGURES_CLOSE, PLAN_TEARDOWN, RUN_ABORT_TEARDOWN, TEST_LIFECYCLE_FIXTURE } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { TestContext } from '@TestContext';
@@ -289,6 +290,26 @@ export class TestSeedSteps extends TestContext {
       projectSlug: arena.project.slug,
       workspaceId: arena.workspaceId,
     };
+  }
+
+  async seedCiUpload(args: {
+    api: ApiFixture
+    runner: ApiFixture
+    arena: TestLifecycleArena
+    details: CiDetails
+  }): Promise<SeededCiUpload> {
+    const { api, runner, arena, details } = args;
+    const test = await this.seedTest({ api, arena });
+    await this.ensureEnvironment({ api, projectId: arena.project.id });
+    const upload = {
+      testId: test.id,
+      environmentName: TEST_LIFECYCLE_FIXTURE.environmentName,
+      xml: DataFactory.createJunitReport(),
+      details,
+      idempotencyKey: DataFactory.createIdempotencyKey(),
+    };
+    const [, body] = await runner.runUploads.acceptUpload(upload);
+    return { runId: body.run.id, projectId: arena.project.id, upload };
   }
 
   async seedPlanFigures(args: { api: ApiFixture, arena: TestLifecycleArena }): Promise<PlanFigureSeed> {
