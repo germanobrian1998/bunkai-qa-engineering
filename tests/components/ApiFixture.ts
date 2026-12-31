@@ -25,6 +25,7 @@ import { DisplayNameApi } from '@api/DisplayNameApi';
 import { InviteApi } from '@api/InviteApi';
 import { PlansApi } from '@api/PlansApi';
 import { RunsApi } from '@api/RunsApi';
+import { RunUploadsApi } from '@api/RunUploadsApi';
 import { SearchApi } from '@api/SearchApi';
 import { StructureApi } from '@api/StructureApi';
 import { TestsApi } from '@api/TestsApi';
@@ -53,6 +54,8 @@ export class ApiFixture extends ApiBase {
   /** Runs component - run report ATCs and report reads */
   readonly runs: RunsApi;
 
+  readonly runUploads: RunUploadsApi;
+
   readonly displayName: DisplayNameApi;
 
   readonly tests: TestsApi;
@@ -75,6 +78,7 @@ export class ApiFixture extends ApiBase {
     this.bug = new BugApi(options);
     this.activity = new ActivityApi(options);
     this.runs = new RunsApi(options);
+    this.runUploads = new RunUploadsApi(options);
     this.displayName = new DisplayNameApi(options);
     this.tests = new TestsApi(options);
     this.atcs = new AtcsApi(options);
@@ -99,6 +103,7 @@ export class ApiFixture extends ApiBase {
     this.bug.setAuthToken(token);
     this.activity.setAuthToken(token);
     this.runs.setAuthToken(token);
+    this.runUploads.setAuthToken(token);
     this.displayName.setAuthToken(token);
     this.tests.setAuthToken(token);
     this.atcs.setAuthToken(token);
@@ -118,6 +123,7 @@ export class ApiFixture extends ApiBase {
     this.bug.clearAuthToken();
     this.activity.clearAuthToken();
     this.runs.clearAuthToken();
+    this.runUploads.clearAuthToken();
     this.displayName.clearAuthToken();
     this.tests.clearAuthToken();
     this.atcs.clearAuthToken();
