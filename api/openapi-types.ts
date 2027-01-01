@@ -371,6 +371,10 @@ export interface paths {
                     limit?: number;
                     /** @description Opaque page token taken verbatim from the previous response's `next_cursor`. A malformed token returns 400 — it never silently falls back to the first page. */
                     cursor?: string;
+                    /** @description Narrow the feed to one kind of item, lower case, one value. Omit it for the full feed. An unknown, mixed-case or repeated value is a 422. `billing` is Owner only: asked by anyone else it is ignored and the full feed is returned. The narrowing applies to every page, so pass the same `kind` with each `cursor`. */
+                    kind?: "modules" | "atcs" | "tests" | "runs" | "bugs" | "milestones" | "members" | "workspace" | "billing";
+                    /** @description Narrow the feed to the entries performed by one current member of the workspace, given as the member's user id (any case). Omit it for every member. It combines with `kind`. A malformed, empty or repeated value is a 422. A well-formed id that is not a current member of the workspace (a former member, a member of another workspace, an unknown id) returns 200 with no items, the same answer as a member with nothing to show. Entries with no performer (billing events sent by the payment provider, runs closed automatically for inactivity) never match a person. The narrowing applies to every page, so pass the same `person` with each `cursor`. */
+                    person?: string;
                 };
                 header?: never;
                 path?: never;
@@ -414,7 +418,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed — `workspace_id` missing for a Bearer/PAT caller, or `limit` outside 1..50 (`validation_failed`). */
+                /** @description Validation failed — `workspace_id` missing for a Bearer/PAT caller, `limit` outside 1..50, a `kind` that is unknown, mixed-case or repeated, or a `person` that is malformed, empty or repeated (`validation_failed`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -705,7 +709,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Slug collision (`slug_collision`), or: Idempotency-Key reused with a different request payload, or a request with the same key is still in flight (`conflict`). */
+                /** @description Slug collision (`slug_collision`), or the call crossed another change to the ATC's module (code `conflict`, `details.reason: concurrent_change`, nothing was created, retry), or: Idempotency-Key reused with a different request payload, or a request with the same key is still in flight (`conflict`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -807,7 +811,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Slug collision (`slug_collision`, retry), or the source ATC is archived and must be restored first (`atc_archived`). */
+                /** @description Slug collision (`slug_collision`, retry), or the source ATC is archived and must be restored first (`atc_archived`), or the call crossed another change to the ATC or its module (`concurrent_change`, retry). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -898,6 +902,15 @@ export interface paths {
                 };
                 /** @description ATC not found. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The call crossed another change to the ATC or its module (code `conflict`, `details.reason: concurrent_change`). Nothing changed. Retry. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1088,6 +1101,15 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
+                /** @description The call crossed another change to the ATC or its module (code `conflict`, `details.reason: concurrent_change`). Nothing changed. Retry. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
             };
         };
         options?: never;
@@ -1167,7 +1189,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Version conflict (code `conflict`, `details.reason: version_conflict`), or the ATC is archived and must be restored first (`details.reason: atc_archived`). */
+                /** @description Version conflict (code `conflict`, `details.reason: version_conflict`), or the ATC is archived and must be restored first (`details.reason: atc_archived`), or the call crossed another change to the ATC or its module (`details.reason: concurrent_change`, nothing changed, retry). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1277,8 +1299,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bulk-edit tags, Module, layer or priority on up to 200 ATCs
-         * @description Bearer `atc:write` (or cookie session). Changes ONE field on up to 200 ATCs of one Project: `tags` (`op` `add` or `remove`, tags normalised like the editor), `module` (validated per ATC against its own User Story's Module subtree, inclusive; the slug's module segment is regenerated and its suffix kept), `layer` or `priority` (`null` clears it). `status` is an Execution Status set by Runs and is not editable. Each ATC is processed on its own: partial success is the normal shape, a refused ATC never rolls back the others, and the report lists one outcome per ATC. An ATC already holding the target value is `unchanged` (no version bump, no event), checked before the stale check, so repeating a request is safe. `version` per item refuses an ATC edited since the caller loaded it (`stale_version`) instead of overwriting it. Each changed ATC emits its own `atc.updated` event with the distinct chaining Test ids. `dry_run: true` runs the same evaluation with no write and no event.
+         * Bulk-edit tags, Module, layer, technique or priority on up to 200 ATCs
+         * @description Bearer `atc:write` (or cookie session). Changes ONE field on up to 200 ATCs of one Project: `tags` (`op` `add` or `remove`, tags normalised like the editor), `module` (validated per ATC against its own User Story's Module subtree, inclusive; the slug's module segment is regenerated and its suffix kept), `layer`, `technique` (one of the five published labels, exact and case-sensitive) or `priority` (`null` clears technique and priority; the key is required). `status` is an Execution Status set by Runs and is not editable. Each ATC is processed on its own: partial success is the normal shape, a refused ATC never rolls back the others, and the report lists one outcome per ATC. An ATC already holding the target value is `unchanged` (no version bump, no event), checked before the stale check, so repeating a request is safe. `version` per item refuses an ATC edited since the caller loaded it (`stale_version`) instead of overwriting it. Each changed ATC emits its own `atc.updated` event with the distinct chaining Test ids. `dry_run: true` runs the same evaluation with no write and no event.
          */
         post: {
             parameters: {
@@ -1338,7 +1360,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed: empty selection, more than 200 ATCs, unknown field, bad value. Nothing was written. */
+                /** @description Validation failed: empty selection, more than 200 ATCs, unknown field, bad value; or `project_read_only` for a Project over its workspace plan's limit, dry run included. Nothing was written. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -1728,7 +1750,7 @@ export interface paths {
         put?: never;
         /**
          * Sign out, and optionally revoke my personal access tokens
-         * @description Ends the calling browser session server-side. Session-only (`auth: 'cookie-only'`): a headless caller replays the session cookie that `POST /api/v1/auth/signin` sets. The body is optional; an empty body means `{}`, and unknown fields are ignored. With `revoke_pats: true` the tokens are revoked first, then every session is ended, then a second pass revokes any token minted in between; if the revoke or the session end fails the response is 500 and the session stays usable, so the call can be retried. A Supabase access token captured before sign-out may keep working against the Supabase REST API until it expires (up to 1 hour); Bunkai routes reject the ended session at once. No `Idempotency-Key` is needed: a repeat with the same session is 401.
+         * @description Ends the calling browser session server-side. Session-only (`auth: 'cookie-only'`): a headless caller replays the session cookie that `POST /api/v1/auth/signin` sets. The body is optional; an empty body means `{}`, and unknown fields are ignored. With `revoke_pats: true` the tokens are revoked first, then every session is ended, then a second pass revokes any token minted in between; if the first revoke or the session end fails the response is 500 and the session stays usable, so the call can be retried; if only the second pass fails the sessions are already ended, the response is 500 and the caller must sign in again and check its tokens. A Supabase access token captured before sign-out may keep working against the Supabase REST API until it expires (up to 1 hour); Bunkai routes reject the ended session at once. No `Idempotency-Key` is needed: a repeat with the same session is 401.
          */
         post: {
             parameters: {
@@ -1788,7 +1810,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The token revoke or the session end failed. The session is still valid; retry. If the tokens were already revoked, the retry reports `revoked_pats: 0`. */
+                /** @description The first token revoke or the session end failed: the session is still valid, so retry. If the tokens were already revoked, the retry reports `revoked_pats: 0`. A failure of the second revoke pass is different: every session was already ended, so a retry answers 401, and the caller must sign in again and check its tokens because Bunkai could not confirm that no new token was left active. */
                 500: {
                     headers: {
                         [name: string]: unknown;
@@ -1972,7 +1994,7 @@ export interface paths {
         };
         /**
          * List and filter defects for a project, with aggregates
-         * @description Bearer `atc:read` (or cookie session). Mirrors `GET /api/v1/activity` and `GET /api/v1/tests/{id}/runs`. `bunkai_list_bugs` is SECURITY INVOKER — it runs under the caller's own RLS, so a non-member `project_id` silently returns a 200 empty page rather than leaking existence. Module filter rolls up the full subtree (Decision 7); archived-module defects are hidden unconditionally (Decision 12); default sort is severity ascending then most-recent-first (Decision 5); pagination is the bugs-local 3-field keyset cursor (Decision 11).
+         * @description Bearer `atc:read` (or cookie session). Mirrors `GET /api/v1/activity` and `GET /api/v1/tests/{id}/runs`. `bunkai_list_bugs` is SECURITY INVOKER — it runs under the caller's own RLS, so a non-member `project_id` silently returns a 200 empty page rather than leaking existence. Module filter rolls up the full subtree (Decision 7); archived-module defects are hidden unconditionally (Decision 12); archived defects are hidden unless `include_archived=true`; default sort is severity ascending then most-recent-first (Decision 5); pagination is the bugs-local 3-field keyset cursor (Decision 11).
          */
         get: {
             parameters: {
@@ -1985,6 +2007,8 @@ export interface paths {
                     status?: string;
                     /** @description Comma-separated list of severities, OR-within-field (Decision 6), e.g. `P1,P2`. Combined with `status`, filters are AND-across-fields. Each value must be one of P1 | P2 | P3 | P4. */
                     severity?: string;
+                    /** @description Only the exact value `true` adds archived defects to the active ones, in the rows and in the counts. Archived rows carry `archived_at`. Omitted, archived defects are left out. */
+                    include_archived?: "true";
                     /** @description Page size, 1..50 (default 30). Out of range is rejected (422); the RPC additionally clamps for direct callers. */
                     limit?: number;
                     /** @description Opaque page token taken verbatim from the previous response's `next_cursor`. A malformed token returns 400 — it never silently falls back to the first page. */
@@ -2093,7 +2117,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing atc:write scope or not a member with write access. A Viewer gets `details.reason = forbidden_role`. */
+                /** @description Missing atc:write scope, not a member with write access, or a token scoped to another workspace (`token_workspace_mismatch`). A Viewer gets `details.reason = forbidden_role`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2120,7 +2144,94 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed (title 5–200 chars, severity P1–P4, more than 10 evidence items or 50 MiB of images in total, an invalid `evidence_order`, module outside project, or the run-linked step is not `failed`). */
+                /** @description Validation failed (title 5–200 chars, severity P1–P4, a title, description, steps_to_reproduce or evidence link containing a NUL character or an unpaired UTF-16 surrogate, more than 10 evidence items or 50 MiB of images in total, an invalid `evidence_order`, module outside project, or the run-linked step is not `failed`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bugs/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a defect
+         * @description Bearer `atc:write` (or cookie session); member role or higher. Archives a defect of any status and keeps its status, severity, assignee, evidence, Run and step links. Archived defects leave every active list, count, search, the Module heatmap and the Story traceability report, and are read-only: a correction, an assignment or a status change answers 409 `bug_archived`. One `bug.archived` activity event per real change, no notification, no Jira call. Archiving an archived defect is a 200 with `changed: false` and no event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The defect to archive. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Archived, or already archived. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BugArchiveResponse"];
+                    };
+                };
+                /** @description Malformed id (`bad_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a Viewer (`details.reason: forbidden_role`), or a token scoped to another workspace (`token_workspace_mismatch`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Defect not found, also returned to a caller who is not a member of its workspace (non-disclosing). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Project is over its workspace plan's limit and is read-only (`project_read_only`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2205,6 +2316,15 @@ export interface paths {
                 };
                 /** @description Bug not found — also returned for a caller who is not even a member of the bug's workspace (non-disclosing). */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The defect is archived (`conflict`, `details.reason: bug_archived`). Nothing changed; restore it first. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2309,6 +2429,93 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bugs/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an archived defect
+         * @description Bearer `atc:write` (or cookie session); member role or higher, not only who archived it. Returns the defect to the active lists, counts and heatmap with its status, severity, assignee and evidence unchanged. The one exception: an assignee who left the workspace or became a Viewer meanwhile was unassigned. A defect on an archived Module stays out of the active lists until the Module is restored too (`bug.module.archived_at`). One `bug.restored` activity event per real change, no notification, no Jira call. Restoring an active defect is a 200 with `changed: false` and no event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The defect to restore. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored, or already active. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BugArchiveResponse"];
+                    };
+                };
+                /** @description Malformed id (`bad_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a Viewer (`details.reason: forbidden_role`), or a token scoped to another workspace (`token_workspace_mismatch`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Defect not found, also returned to a caller who is not a member of its workspace (non-disclosing). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The Project is over its workspace plan's limit and is read-only (`project_read_only`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2458,7 +2665,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The defect changed since `expected_version` was read (`conflict`, `details.reason: bug_changed`). `details.current` carries the current defect. */
+                /** @description The defect changed since `expected_version` was read (`conflict`, `details.reason: bug_changed`). `details.current` carries the current defect. An archived defect is refused with `details.reason: bug_archived` instead, and carries no `current`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2467,7 +2674,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed: the title or severity breaks the filing rules, a field outside the four is present, or no field was sent. */
+                /** @description Validation failed: the title or severity breaks the filing rules, a title, description or steps_to_reproduce contains a NUL character or an unpaired UTF-16 surrogate, a field outside the four is present, or no field was sent. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2555,6 +2762,15 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
+                /** @description The defect is archived (`conflict`, `details.reason: bug_archived`). Nothing changed; restore it first. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
                 /** @description Validation failed — the target status skips a lifecycle stage (`status_transition_skipped`), or moves backward / stays the same (`status_transition_backward`). */
                 422: {
                     headers: {
@@ -2583,7 +2799,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk-edit status or severity on up to 200 Bugs of one Project
-         * @description Bearer `atc:write` (or cookie session); member role or higher. ONE field per request, `status` or `severity`, on up to 200 items of one Project; a repeated id is evaluated once with the lowest version sent. Each Bug is processed on its own: partial success is the normal shape and the report lists one outcome per distinct Bug. **Status** follows the single-Bug lifecycle (open -> in_progress -> resolved -> closed): the stage already held is `unchanged`, the next stage changes, a stage further ahead is refused `status_transition_skipped` and an earlier one `status_transition_backward`; `version` is ignored. Each changed Bug writes `bug.status_changed` (`previous_status`, `status`, `assignee_user_id`, `bulk: true`) and notifies its reporter and assignee exactly as a single change does. **Severity** accepts P1 to P4: an equal value is `unchanged` whatever version is sent; otherwise a sent `version` that is not the Bug's `content_version` refuses it `stale_version`, and no version skips the check. Each changed Bug bumps `content_version` and writes `bug.corrected` (`title`, `changes.severity`, `bulk: true`), with no notification. A Bug of another Project or workspace and an unknown id are both `not_found`. A failure inside one Bug's write refuses that Bug `write_failed` and keeps the others. `dry_run: true` runs the same evaluation with no lock, no write, no event and no notification; it is advisory, because a concurrent edit can still change the outcome of the real call.
+         * @description Bearer `atc:write` (or cookie session); member role or higher. ONE field per request, `status` or `severity`, on up to 200 items of one Project; a repeated id is evaluated once with the lowest version sent. Each Bug is processed on its own: partial success is the normal shape and the report lists one outcome per distinct Bug. **Status** follows the single-Bug lifecycle (open -> in_progress -> resolved -> closed): the stage already held is `unchanged`, the next stage changes, a stage further ahead is refused `status_transition_skipped` and an earlier one `status_transition_backward`; `version` is ignored. Each changed Bug writes `bug.status_changed` (`previous_status`, `status`, `assignee_user_id`, `bulk: true`) and notifies its reporter and assignee exactly as a single change does. **Severity** accepts P1 to P4: an equal value is `unchanged` whatever version is sent; otherwise a sent `version` that is not the Bug's `content_version` refuses it `stale_version`, and no version skips the check. Each changed Bug bumps `content_version` and writes `bug.corrected` (`title`, `changes.severity`, `bulk: true`), with no notification. An archived Bug is refused `bug_archived`, whatever the change. A Bug of another Project or workspace and an unknown id are both `not_found`. A failure inside one Bug's write refuses that Bug `write_failed` and keeps the others. `dry_run: true` runs the same evaluation with no lock, no write, no event and no notification; it is advisory, because a concurrent edit can still change the outcome of the real call.
          */
         post: {
             parameters: {
@@ -3758,6 +3974,112 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/modules/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate a module with its active structure
+         * @description Bearer `atc:write` (or cookie session). Copies an active Module, its active sub-modules, User Stories, Acceptance Criteria and the ATCs placed in them, as the last sibling of the source. All or nothing. Copied Stories are `draft` with no Jira link; copied ATCs are `version` 1 and `unrun`. An ATC whose User Story sits above the source keeps that Story; one that cannot keep a valid Story is left out and counted. Archived rows, Tests, Runs, Bugs and history are never copied. Writes one `module.duplicated` event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional. 8-128 chars, [a-zA-Z0-9_-]. A replay with the same key and payload returns the first result without a second copy; the same key with a different payload returns 409 `conflict`. Window: 24h. Without it, every call makes a new copy. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    /** @description The Module to duplicate. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ModuleDuplicateBody"];
+                };
+            };
+            responses: {
+                /** @description Duplicated. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            module: components["schemas"]["DuplicatedModule"];
+                            counts: components["schemas"]["ModuleDuplicateCounts"];
+                        };
+                    };
+                };
+                /** @description Malformed id, JSON body or Idempotency-Key. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a token of another workspace, or a read-only member. A Viewer gets `details.reason = forbidden_role`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Module not found, archived, or out of reach. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing written. `details.reason`: `module_slug_duplicate`, `module_name_archived` (with `archived_module_id`, `archived_module_name`) or `concurrent_change` (retry). Also: Idempotency-Key reused with a different request payload, or a request with the same key is still in flight (`conflict`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing written. `details.reason`: `name_too_short`, `name_too_long`, `name_no_alphanumeric`, `duplicate_limit_exceeded` (over 200 items), `source_atc_title_too_short` (with `atc_id`, `atc_slug`, `atc_title`) or `project_read_only`. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/{id}/restore": {
         parameters: {
             query?: never;
@@ -3917,7 +4239,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Module is already archived. */
+                /** @description Module is already archived (`already_archived`), or the call crossed another change to the tree (`concurrent_change`, retry). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3932,7 +4254,7 @@ export interface paths {
         head?: never;
         /**
          * Rename, edit, or move a module
-         * @description Member-only (role >= member). Renaming rebuilds the module path and every descendant path; `parent_module_id` moves the module (and its subtree) to a new parent or the project root. `parent_module_id` is mutually exclusive with `name`/`description` — a combined update+move request returns 422 (`combined_update_and_move`); send them as separate PATCH calls. A sibling/destination slug collision returns 409; a cycle, depth-overflow, or invalid target returns 422. An archived module reads as 404. Viewers/non-members return 403.
+         * @description Member-only (role >= member). Renaming rebuilds the module path and every descendant path; `parent_module_id` moves the module (and its subtree) to a new parent or the project root. `parent_module_id` is mutually exclusive with `name`/`description` — a combined update+move request returns 422 (`combined_update_and_move`); send them as separate PATCH calls. A sibling/destination slug collision returns 409 (`module_slug_duplicate`, or `module_name_archived` with `details.archived_module_id` and `details.archived_module_name` when the sibling is archived); a cycle, depth-overflow, or invalid target returns 422. A move that would leave an ATC, active or archived, outside its User Story's module branch returns 422 (`atc_outside_user_story_branch`) and changes nothing: `details.atc_count` is the total and `details.atcs` lists up to 50 of them (`id`, `slug`, `title`, `archived`, `user_story_id`, `user_story_title`). A move that crosses another change to the same tree returns 409 (`concurrent_change`) and is safe to retry. An archived module reads as 404. Viewers/non-members return 403.
          */
         patch: {
             parameters: {
@@ -3994,7 +4316,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The new name or move destination collides with a sibling module. */
+                /** @description The new name or move destination collides with a sibling module, or the call crossed another change to the tree. `details.reason` is `module_slug_duplicate`, `module_name_archived` when the sibling is archived, or `concurrent_change`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4003,7 +4325,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed (name, description, combined update+move, or move: cycle / depth / invalid parent). */
+                /** @description Validation failed (name, description, combined update+move, or move: cycle / depth / invalid parent / `atc_outside_user_story_branch`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -4833,11 +5155,14 @@ export interface paths {
         };
         /**
          * List a project's bugs, newest first
-         * @description Bearer `atc:read` (or cookie session). Bare, unfiltered list (no query params yet — BK-41/BK-42 extend this route additively). Visible to any active workspace member (viewers included). Non-disclosure: a missing, non-visible, or foreign-workspace Project all return the same 404.
+         * @description Bearer `atc:read` (or cookie session). Bare, unfiltered list. Archived defects are left out unless `include_archived=true`. Visible to any active workspace member (viewers included). Non-disclosure: a missing, non-visible, or foreign-workspace Project all return the same 404.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Only the exact value `true` adds archived defects to the active ones, in the rows and in the counts. Archived rows carry `archived_at`. Omitted, archived defects are left out. */
+                    include_archived?: "true";
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -5468,7 +5793,7 @@ export interface paths {
         put?: never;
         /**
          * Create a module in a project
-         * @description Member-only (role >= member). Auto-derives a per-parent-unique path segment from the name. Modules nest up to 6 levels; depth >= 5 returns a soft warning, depth > 6 is rejected. Duplicate sibling path returns 409; non-members return 403.
+         * @description Member-only (role >= member). Auto-derives a per-parent-unique path segment from the name. Modules nest up to 6 levels; depth >= 5 returns a soft warning, depth > 6 is rejected. Duplicate sibling path returns 409 (`module_slug_duplicate`, or `module_name_archived` with `details.archived_module_id` and `details.archived_module_name` when the sibling is archived); non-members return 403.
          */
         post: {
             parameters: {
@@ -5521,7 +5846,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description A module with this name already exists under the same parent. */
+                /** @description A module with this name already exists under the same parent. `details.reason` is `module_slug_duplicate`, or `module_name_archived` when the sibling is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5707,7 +6032,7 @@ export interface paths {
         };
         /**
          * Export a Project's filtered Runs as one CSV file
-         * @description Bearer `atc:read` (or cookie session). Anyone who can read the Project Run report can export it, viewers and read-only Projects included. Takes the report filters (`GET /api/v1/projects/{id}/runs/report`) with the same meaning, and answers every matching Run of this Project, Running and Aborted included, newest first (start time, then Run id, both descending), read at one instant. Not paged: `limit` or `cursor` is refused (422, reason `export_not_paged`). The whole file or nothing: above 5,000 matching Runs the answer is 422 `export_too_large`, and a file over 4,500,000 bytes is 413 `file_too_large`. The CSV is UTF-8 with a byte-order mark, CRLF record delimiters and RFC 4180 quoting; header `Run ID,Test,Branch,Module,Environment,Executor,Mode,Outcome,Ran (UTC),Finished (UTC)`; Executor is Human, Agent or CI; Mode is Manual or Automated; Outcome is Passed, Failed, Aborted or Running; times are `YYYY-MM-DD HH:mm:ss` in UTC; a missing branch, module, environment or finish is an empty cell. A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading `'` so a spreadsheet reads it as text. File name `<project-slug>-runs-YYYYMMDD-HHMMSS.csv` in UTC. Responses are `Cache-Control: private, no-store`.
+         * @description Bearer `atc:read` (or cookie session). Anyone who can read the Project Run report can export it, viewers and read-only Projects included. Takes the report filters (`GET /api/v1/projects/{id}/runs/report`) with the same meaning, and answers every matching Run of this Project, Running and Aborted included, newest first (start time, then Run id, both descending), read at one instant. Not paged: `limit` or `cursor` is refused (422, reason `export_not_paged`). The whole file or nothing: above 5,000 matching Runs the answer is 422 `export_too_large`. Every refusal is sent before any CSV byte; the file itself is streamed, so its size is not capped by the hosted response limit. The CSV is UTF-8 with a byte-order mark, CRLF record delimiters and RFC 4180 quoting; header `Run ID,Test,Branch,Module,Environment,Executor,Mode,Outcome,Ran (UTC),Finished (UTC)`; Executor is Human, Agent or CI; Mode is Manual or Automated; Outcome is Passed, Failed, Aborted or Running; times are `YYYY-MM-DD HH:mm:ss` in UTC; a missing branch, module, environment or finish is an empty cell. A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading `'` so a spreadsheet reads it as text. File name `<project-slug>-runs-YYYYMMDD-HHMMSS.csv` in UTC. Responses are `Cache-Control: private, no-store`.
          */
         get: {
             parameters: {
@@ -5772,15 +6097,6 @@ export interface paths {
                 };
                 /** @description Project not found (missing, not visible, or another workspace, non-disclosing). */
                 404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorEnvelope"];
-                    };
-                };
-                /** @description The file would be over 4,500,000 bytes, the hosted response limit (`file_too_large`, reason `export_file_too_large`). No partial file is sent. */
-                413: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6085,7 +6401,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    view_kind: "traceability" | "run_history" | "bugs" | "workbench";
+                    view_kind: "traceability" | "run_history" | "bugs" | "workbench" | "test_runs";
                 };
                 header?: never;
                 path: {
@@ -6381,6 +6697,88 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's Tests
+         * @description Bearer `atc:read` (or cookie session). Any workspace member, viewers included. Returns every Test whose whole chain is in the Project, newest first; a Test that chains ATCs of two Projects is listed in neither. Active Tests only by default; `?include_archived=true` adds the archived ones and the `archived_at` and `archived_by` fields.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Also return archived Tests. Off by default; any other value leaves them out. */
+                    include_archived?: "true";
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Project's Tests. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tests: components["schemas"]["ProjectTest"][];
+                        };
+                    };
+                };
+                /** @description Malformed project id. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Caller is not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:read scope, or a token bound to another workspace (`details.reason = token_workspace_mismatch`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Project not found, or out of reach. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6947,7 +7345,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope or not a workspace member with write access (non-disclosing — also returned for a Run the caller cannot see). */
+                /** @description Missing run:execute scope or the caller can see the Run but has no write access in its workspace (a viewer). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6956,7 +7354,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The caller is a member of the Run's workspace and the Owner has deleted it (`not_found`, reason `workspace_deleted`, BK-1129). */
+                /** @description Run not found: it does not exist, or the caller is not a member of its workspace (non-disclosing: both answers are identical). A member of a workspace the Owner has deleted gets `not_found` with reason `workspace_deleted` instead (BK-1129). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -6974,7 +7372,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed — the reason is shorter than 3 or longer than 500 characters (`validation_failed`). */
+                /** @description Validation failed — the reason is shorter than 3 or longer than 500 characters, or contains a NUL character or an unpaired UTF-16 surrogate (`validation_failed`, `details.reason` `abort_reason_too_short`, `abort_reason_too_long` or `abort_reason_unstorable`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -7347,7 +7745,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope or not a workspace member with write access (non-disclosing — also returned for a Run the caller cannot see). */
+                /** @description Missing run:execute scope or the caller can see the Run but has no write access in its workspace (a viewer). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7356,7 +7754,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description The caller is a member of the Run's workspace and the Owner has deleted it (`not_found`, reason `workspace_deleted`, BK-1129). */
+                /** @description Run not found: it does not exist, or the caller is not a member of its workspace (non-disclosing: both answers are identical). A member of a workspace the Owner has deleted gets `not_found` with reason `workspace_deleted` instead (BK-1129). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -7400,7 +7798,7 @@ export interface paths {
         };
         /**
          * Download a closed Run as a JUnit XML report
-         * @description Bearer `atc:read` (or cookie session). Any member who can read the Run, viewers included, read-only Projects included. Answers the whole file or nothing: `<testsuites>` holding one `<testsuite>` whose `name` is the Test title recorded on the Run, with `tests`, `failures`, `skipped`, `errors="0"`, `timestamp` (start, UTC) and `time` (seconds from start to finish). One `<testcase>` per chain position in order, `name` = ATC title, `classname` = Test title, decided by its steps: any failed step gives `<failure message>` listing each failed step as "Step n failed" plus ": note" when it has one (2000 characters at most); otherwise any blocked step gives `<skipped message="Blocked">`; otherwise every step passed gives a plain testcase; anything else gives `<skipped message="Not run">`. Run details are `bunkai.*` suite properties (`run_id`, `status`, `executor_mode`, `environment`, `abort_reason`, `branch`, `commit`, `pipeline_name`, `pipeline_url`), written only when the Run has them, and report entries of a CI Run that matched no step are `bunkai.unmatched.<n>.name|classname|result` properties. Names are cut at 255 characters; characters XML 1.0 forbids are removed. No person's name or identifier and no evidence is written. The file is accepted back by `POST /api/v1/runs/uploads`. File name `<project-slug>-run-<first 8 characters of the Run id>-junit.xml`, using the Project slug at download time. Responses are `Cache-Control: private, no-store`.
+         * @description Bearer `atc:read` (or cookie session). Any member who can read the Run, viewers included, read-only Projects included. Answers the whole file or nothing: every refusal is sent before any XML byte, and the file itself is streamed, so its size is not capped by the hosted response limit. The file is `<testsuites>` holding one `<testsuite>` whose `name` is the Test title recorded on the Run, with `tests`, `failures`, `skipped`, `errors="0"`, `timestamp` (start, UTC) and `time` (seconds from start to finish). One `<testcase>` per chain position in order, `name` = ATC title, `classname` = Test title, decided by its steps: any failed step gives `<failure message>` listing each failed step as "Step n failed" plus ": note" when it has one (2000 characters at most); otherwise any blocked step gives `<skipped message="Blocked">`; otherwise every step passed gives a plain testcase; anything else gives `<skipped message="Not run">`. Run details are `bunkai.*` suite properties (`run_id`, `status`, `executor_mode`, `environment`, `abort_reason`, `branch`, `commit`, `pipeline_name`, `pipeline_url`), written only when the Run has them, and report entries of a CI Run that matched no step are `bunkai.unmatched.<n>.name|classname|result` properties. Names are cut at 255 characters; characters XML 1.0 forbids are removed. No person's name or identifier and no evidence is written. The file is accepted back by `POST /api/v1/runs/uploads` when it fits the upload caps: 10 MB uncompressed and 1,000 testcases. A Run whose file exceeds either cap still downloads in full, and the response carries the `X-Bunkai-Import-Warning` header with the reason; the upload then refuses it with 422 (`report_too_many_entries`) or 413 (`file_too_large`). File name `<project-slug>-run-<first 8 characters of the Run id>-junit.xml`, using the Project slug at download time. Responses are `Cache-Control: private, no-store`.
          */
         get: {
             parameters: {
@@ -7461,15 +7859,6 @@ export interface paths {
                 };
                 /** @description The Run is still running (`conflict`, reason `run_not_closed`): finish or abort it first. */
                 409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorEnvelope"];
-                    };
-                };
-                /** @description The file would be over 4,500,000 bytes, the hosted response limit (`file_too_large`, reason `run_report_too_large`). No partial file is sent. */
-                413: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7916,7 +8305,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Missing run:execute scope or not a workspace member with write access (non-disclosing — also returned for a Run/step the caller cannot see). */
+                /** @description Missing run:execute scope or the caller can see the Run but has no write access in its workspace (a viewer). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7925,7 +8314,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Run step not found — missing, or belonging to a different run than {id} (non-disclosing). A member of a workspace the Owner has deleted gets `not_found` with reason `workspace_deleted` instead (BK-1129). */
+                /** @description Run step not found: missing, belonging to a different run than {id}, or in a workspace the caller is not a member of (non-disclosing: the answers are identical). A member of a workspace the Owner has deleted gets `not_found` with reason `workspace_deleted` instead (BK-1129). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -7943,7 +8332,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
-                /** @description Validation failed — status is not one of passed, failed, or blocked, note/evidence_url exceed 2000 characters or contain a NUL character or an unpaired UTF-16 surrogate, or evidence_url is not an http:// or https:// URL (`validation_failed`). */
+                /** @description Validation failed — status is not one of passed, failed, or blocked, note/evidence_url exceed 2000 characters or contain a NUL character or an unpaired UTF-16 surrogate, or evidence_url is not an http:// or https:// URL (`validation_failed`). For an invalid or missing status the message names the accepted values: "Status must be one of passed, failed, or blocked." `details` lists the failing fields. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -8576,6 +8965,109 @@ export interface paths {
                 };
                 /** @description The plan is already open. */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-plans/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate a test plan with its active tests
+         * @description Member-only (role >= member), whoever created the source. Copies an Open or Closed plan of the caller's workspace into a new Open plan of the same project, all or nothing. Every Test of the source that is not archived is copied in the source order and attributed to the caller, who becomes the creator of the new plan. The verdict, summary, closure and frozen progress of the source and its Milestones are never copied, and the source does not change.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Required. 8–128 chars, [a-zA-Z0-9_-]. A replay with the same key and payload returns the stored success snapshot; the same key with a different payload returns 409 `conflict`; a concurrent request with the same key while the first is still in flight also returns 409 `conflict`. Window: 24h. */
+                    "Idempotency-Key": string;
+                };
+                path: {
+                    /** @description The test plan to duplicate. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TestPlanDuplicateBody"];
+                };
+            };
+            responses: {
+                /** @description Duplicated. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TestPlanDuplicateResponse"];
+                    };
+                };
+                /** @description Malformed test plan id or JSON body, or missing/invalid Idempotency-Key (`idempotency_key_required`, `idempotency_key_invalid`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Caller is not signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a token of another workspace, or a Viewer (`details.reason = forbidden_role`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Test plan not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description A test plan with this name already exists in the project (`details.reason = test_plan_name_taken`). Also: Idempotency-Key reused with a different request payload, or a request with the same key is still in flight (`conflict`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Name, description or goal length, or a read-only project (`project_read_only`). */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10203,6 +10695,204 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/user-stories/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a user story to another module
+         * @description Bearer `atc:write` (or cookie session). Moves an active story with its acceptance criteria and ATCs to another active Module of the same project. An ATC already inside the destination branch keeps its Module. Every other ATC of the story, archived ones included, moves to the destination itself: its slug takes the new Module, and a live one gets a new `version`. Tests keep the same ATCs in the same order; existing Runs and Bugs keep what they recorded. All or nothing, with one `user_story.moved` event and one `atc.updated` event per live ATC that moved. Moving to the current Module is a 200 with `changed: false` and no event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The user story to move. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UserStoryMoveBody"];
+                };
+            };
+            responses: {
+                /** @description Moved, already there, or the result of a dry run. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MovedUserStory"];
+                    };
+                };
+                /** @description Malformed story id, module id or JSON body. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a token of another workspace, or a read-only member. A Viewer gets `details.reason = forbidden_role`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Story not found, archived, or out of reach. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing written. `details.reason`: `atc_identifier_taken` (with `atc_id`, `atc_slug`, `atc_title`, `identifier`, `holder_atc_id`, `holder_atc_title`) or `concurrent_change` (retry). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Nothing written. A missing `module_id`, or `details.reason`: `destination_archived`, `destination_invalid` (unknown, or in another project) or `project_read_only`. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/user-stories/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an archived user story
+         * @description Bearer `atc:write` (or cookie session). Brings back the story with the acceptance criteria and ATCs its own removal took. Rows archived on their own before it stay archived, and an ATC whose Module is still archived stays with that Module. The story keeps its status and its criteria keep their positions. All or nothing, with one `user_story.restored` event per real change. Idempotent: restoring an active story is a 200 with `changed: false` and no event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The user story to restore. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored, or already active. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            restored: components["schemas"]["RestoredUserStory"];
+                        };
+                    };
+                };
+                /** @description Malformed id. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:write scope, a token bound to another workspace, or a read-only member of the workspace. A Viewer gets `details.reason = forbidden_role`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Story not found, or out of reach. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Refused, nothing written. `details.reason`: `ancestor_archived` (with `ancestor_id`, `ancestor_name` of the nearest archived Module), `story_key_collision` (with `external_id`) or `concurrent_change` (retry). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The project is read-only: it is over the workspace plan limit (`project_read_only`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/user-stories/{id}": {
         parameters: {
             query?: never;
@@ -10210,10 +10900,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a user story */
+        /**
+         * Read a user story
+         * @description Bearer `atc:read` (or cookie session). Member-only. An archived story is a 404 unless `?include_archived=true`, viewers included.
+         */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Also read the story when it is archived, with `archived_at` set. Off by default; any other value leaves an archived story a 404. */
+                    include_archived?: "true";
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -10231,6 +10927,15 @@ export interface paths {
                         "application/json": {
                             user_story: components["schemas"]["UserStory"];
                         };
+                    };
+                };
+                /** @description Malformed id. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
                 /** @description Not signed in. */
@@ -11700,7 +12405,7 @@ export interface paths {
         };
         /**
          * List every defect of a workspace, most severe first, with severity and status counts
-         * @description Bearer `atc:read` (or cookie session), the floor every workspace read uses. One row per defect across every Project of the workspace, keyset paginated on `(severity asc, created_at desc, id desc)`. Defects filed against an archived module are neither listed nor counted. Filters AND-compose and travel with the cursor. Runs entirely under the caller's own RLS (the read function is SECURITY INVOKER), so a foreign, nonexistent, or lost-membership workspace id returns the SAME empty `200` an empty workspace does, never an existence echo. A read that FAILS answers 500, never an empty list.
+         * @description Bearer `atc:read` (or cookie session), the floor every workspace read uses. One row per defect across every Project of the workspace, keyset paginated on `(severity asc, created_at desc, id desc)`. Defects filed against an archived module and archived defects are neither listed nor counted; read those at `GET /api/v1/workspaces/{id}/bugs/archived`. Filters AND-compose and travel with the cursor. Runs entirely under the caller's own RLS (the read function is SECURITY INVOKER), so a foreign, nonexistent, or lost-membership workspace id returns the SAME empty `200` an empty workspace does, never an existence echo. A read that FAILS answers 500, never an empty list.
          */
         get: {
             parameters: {
@@ -11788,6 +12493,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{id}/bugs/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the archived defects of a workspace, with who archived each one and when
+         * @description Bearer `atc:read` (or cookie session), Viewers included. The same filters, order, paging and counts as `GET /api/v1/workspaces/{id}/bugs`, over archived defects only. Unlike the active list it also returns archived defects filed against an archived module, so each one can be found and restored. A foreign, nonexistent, or lost-membership workspace id returns the same empty `200` an empty workspace does.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Only defects of this Project. */
+                    project_id?: string;
+                    /** @description Comma list of `open`, `in_progress`, `resolved`, `closed`; OR within the list. */
+                    status?: string;
+                    /** @description Comma list of `P1`..`P4`; OR within the list. */
+                    severity?: string;
+                    /** @description Page size, 1..50. Out of range is rejected with 422, never clamped. Does not affect the counts. */
+                    limit?: number;
+                    /** @description The `next_cursor` of a previous response. A malformed token is 400, never a silent first page. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the workspace's archived defects (possibly empty), the filtered counts and the unfiltered count. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchivedWorkspaceBugs"];
+                    };
+                };
+                /** @description The workspace id is not a UUID, or the cursor is malformed (`bad_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Missing atc:read scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description A filter value or `limit` is invalid (`validation_failed`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description The defects could not be read (`internal_error`), never collapsed into an empty list. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{id}/chat/entities/resolve": {
         parameters: {
             query?: never;
@@ -11848,6 +12650,15 @@ export interface paths {
                 };
                 /** @description Not authenticated. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
+                /** @description Bearer token is scoped to a different workspace (`token_workspace_mismatch`). */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -13511,6 +14322,15 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorEnvelope"];
                     };
                 };
+                /** @description Bearer token is scoped to a different workspace (`token_workspace_mismatch`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorEnvelope"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -14521,7 +15341,7 @@ export interface components {
             /** @description Opaque token for the next (older) page, or null when this is the last page. base64url — echo it back verbatim as `?cursor=`; never construct or parse one. */
             next_cursor: string | null;
         };
-        ActivityItem: components["schemas"]["ActivityItemModuleRenamed"] | components["schemas"]["ActivityItemModuleDescriptionUpdated"] | components["schemas"]["ActivityItemModuleMoved"] | components["schemas"]["ActivityItemModuleArchived"] | components["schemas"]["ActivityItemModuleRestored"] | components["schemas"]["ActivityItemAtcCreated"] | components["schemas"]["ActivityItemAtcUpdated"] | components["schemas"]["ActivityItemAtcArchived"] | components["schemas"]["ActivityItemAtcRestored"] | components["schemas"]["ActivityItemTestCreated"] | components["schemas"]["ActivityItemRunFinished"] | components["schemas"]["ActivityItemRunAborted"] | components["schemas"]["ActivityItemBugAssigned"] | components["schemas"]["ActivityItemBugReassigned"] | components["schemas"]["ActivityItemBugUnassigned"] | components["schemas"]["ActivityItemBugStatusChanged"] | components["schemas"]["ActivityItemMemberRemoved"] | components["schemas"]["ActivityItemMemberRoleChanged"] | components["schemas"]["ActivityItemJiraConnectionConnected"] | components["schemas"]["ActivityItemJiraConnectionChanged"] | components["schemas"]["ActivityItemJiraConnectionDisconnected"] | components["schemas"]["ActivityItemBugCorrected"] | components["schemas"]["ActivityItemMilestoneArchived"] | components["schemas"]["ActivityItemMilestoneRestored"] | components["schemas"]["ActivityItemTestRenamed"] | components["schemas"]["ActivityItemTestArchived"] | components["schemas"]["ActivityItemTestRestored"] | components["schemas"]["ActivityItemTestAutomationStatusChanged"];
+        ActivityItem: components["schemas"]["ActivityItemModuleRenamed"] | components["schemas"]["ActivityItemModuleDescriptionUpdated"] | components["schemas"]["ActivityItemModuleMoved"] | components["schemas"]["ActivityItemModuleArchived"] | components["schemas"]["ActivityItemModuleRestored"] | components["schemas"]["ActivityItemModuleDuplicated"] | components["schemas"]["ActivityItemUserStoryRestored"] | components["schemas"]["ActivityItemUserStoryMoved"] | components["schemas"]["ActivityItemAtcCreated"] | components["schemas"]["ActivityItemAtcUpdated"] | components["schemas"]["ActivityItemAtcArchived"] | components["schemas"]["ActivityItemAtcRestored"] | components["schemas"]["ActivityItemTestCreated"] | components["schemas"]["ActivityItemRunFinished"] | components["schemas"]["ActivityItemRunAborted"] | components["schemas"]["ActivityItemBugAssigned"] | components["schemas"]["ActivityItemBugReassigned"] | components["schemas"]["ActivityItemBugUnassigned"] | components["schemas"]["ActivityItemBugStatusChanged"] | components["schemas"]["ActivityItemMemberRemoved"] | components["schemas"]["ActivityItemMemberRoleChanged"] | components["schemas"]["ActivityItemJiraConnectionConnected"] | components["schemas"]["ActivityItemJiraConnectionChanged"] | components["schemas"]["ActivityItemJiraConnectionDisconnected"] | components["schemas"]["ActivityItemBugCorrected"] | components["schemas"]["ActivityItemBugArchived"] | components["schemas"]["ActivityItemBugRestored"] | components["schemas"]["ActivityItemMilestoneArchived"] | components["schemas"]["ActivityItemMilestoneRestored"] | components["schemas"]["ActivityItemTestRenamed"] | components["schemas"]["ActivityItemTestArchived"] | components["schemas"]["ActivityItemTestRestored"] | components["schemas"]["ActivityItemTestAutomationStatusChanged"] | components["schemas"]["ActivityItemWorkspacePlanUpgraded"] | components["schemas"]["ActivityItemWorkspacePlanDowngraded"] | components["schemas"]["ActivityItemWorkspaceSubscriptionCancelScheduled"] | components["schemas"]["ActivityItemWorkspaceSubscriptionResumed"] | components["schemas"]["ActivityItemWorkspacePaymentFailed"] | components["schemas"]["ActivityItemWorkspacePaymentRecovered"] | components["schemas"]["ActivityItemWorkspacePaymentMethodUpdated"];
         ActivityItemModuleRenamed: {
             /**
              * Format: uuid
@@ -14557,6 +15377,8 @@ export interface components {
             label: string;
             /** Format: uuid */
             entity_id: string | null;
+            /** @description The page of the ATC, Test, Run, Bug or Milestone the entry is about, relative to the app; null when there is no page to open (a Module, Member, Workspace or Billing entry, or an item that no longer exists). */
+            href: string | null;
         };
         ActivityPayloadModuleRenamed: {
             name: string | null;
@@ -14663,6 +15485,97 @@ export interface components {
             user_stories: number | null;
             acceptance_criteria: number | null;
             atcs: number | null;
+        };
+        ActivityItemModuleDuplicated: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "module";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "module.duplicated";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadModuleDuplicated"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadModuleDuplicated: {
+            name: string | null;
+            /** Format: uuid */
+            source_module_id: string | null;
+            source_name: string | null;
+            modules: number | null;
+            user_stories: number | null;
+            acceptance_criteria: number | null;
+            atcs: number | null;
+            atcs_skipped: number | null;
+        };
+        ActivityItemUserStoryRestored: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "user_story";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "user_story.restored";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadUserStoryRestored"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadUserStoryRestored: {
+            title: string | null;
+            acceptance_criteria: number | null;
+            atcs: number | null;
+        };
+        ActivityItemUserStoryMoved: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "user_story";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "user_story.moved";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadUserStoryMoved"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadUserStoryMoved: {
+            title: string | null;
+            /** Format: uuid */
+            old_module_id: string | null;
+            /** @description Module names from the top, joined with ` / `, at the moment of the move. */
+            old_module: string | null;
+            /** Format: uuid */
+            new_module_id: string | null;
+            new_module: string | null;
+            atcs_moved: number | null;
+            atcs_archived: number | null;
         };
         ActivityItemAtcCreated: {
             /**
@@ -15113,6 +16026,54 @@ export interface components {
                 to: "P1" | "P2" | "P3" | "P4";
             } | null;
         };
+        ActivityItemBugArchived: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "bug";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "bug.archived";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadBugArchived"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadBugArchived: {
+            title: string | null;
+        };
+        ActivityItemBugRestored: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "bug";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "bug.restored";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadBugRestored"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadBugRestored: {
+            title: string | null;
+        };
         ActivityItemMilestoneArchived: {
             /**
              * Format: uuid
@@ -15262,6 +16223,170 @@ export interface components {
             /** @enum {string|null} */
             to_status: "manual-only" | "candidate" | "automated" | null;
         };
+        ActivityItemWorkspacePlanUpgraded: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.plan_upgraded";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspacePlanUpgraded"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspacePlanUpgraded: {
+            plan: string | null;
+            seat_quantity: number | null;
+        };
+        ActivityItemWorkspacePlanDowngraded: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.plan_downgraded";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspacePlanDowngraded"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspacePlanDowngraded: {
+            plan: string | null;
+            read_only_projects: number | null;
+        };
+        ActivityItemWorkspaceSubscriptionCancelScheduled: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.subscription_cancel_scheduled";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspaceSubscriptionCancelScheduled"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspaceSubscriptionCancelScheduled: {
+            ends_at: string | null;
+        };
+        ActivityItemWorkspaceSubscriptionResumed: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.subscription_resumed";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspaceSubscriptionResumed"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspaceSubscriptionResumed: Record<string, never>;
+        ActivityItemWorkspacePaymentFailed: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.payment_failed";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspacePaymentFailed"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspacePaymentFailed: {
+            grace_ends_at: string | null;
+        };
+        ActivityItemWorkspacePaymentRecovered: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.payment_recovered";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspacePaymentRecovered"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspacePaymentRecovered: Record<string, never>;
+        ActivityItemWorkspacePaymentMethodUpdated: {
+            /**
+             * Format: uuid
+             * @description activity_log row id — stable React key.
+             */
+            id: string;
+            /** @enum {string} */
+            entity_type: "workspace";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "workspace.payment_method_updated";
+            /** @description Server-rendered, from ACTION_LABELS — never re-derived client-side. */
+            action_label: string;
+            actor: components["schemas"]["ActivityActor"];
+            item: components["schemas"]["ActivityItemLabel"];
+            payload: components["schemas"]["ActivityPayloadWorkspacePaymentMethodUpdated"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ActivityPayloadWorkspacePaymentMethodUpdated: Record<string, never>;
         SendDigestResponse: {
             /** @description Distinct recipients with at least one eligible unread notification. */
             eligible_users: number;
@@ -15443,7 +16568,7 @@ export interface components {
         AtcBulkEditReport: {
             dry_run: boolean;
             /** @enum {string} */
-            field: "tags" | "module" | "layer" | "priority";
+            field: "tags" | "module" | "layer" | "technique" | "priority";
             /** @description Distinct ATCs processed (a repeated id counts once). */
             requested: number;
             /** @description With `dry_run`, how many WOULD change. */
@@ -15520,6 +16645,23 @@ export interface components {
             change: {
                 /** @enum {string} */
                 layer: "UI" | "API" | "Unit";
+            };
+        } | {
+            /** Format: uuid */
+            project_id: string;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @default null */
+                version: number | null;
+            }[];
+            /** @default false */
+            dry_run: boolean;
+            /** @enum {string} */
+            field: "technique";
+            change: {
+                /** @enum {string|null} */
+                technique: "Equivalence Partitioning" | "Boundary Value Analysis" | "State Transition" | "Decision Table" | "Pairwise" | null;
             };
         } | {
             /** Format: uuid */
@@ -15740,6 +16882,16 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: date-time
+             * @description BK-3309: when the defect was archived, or null when it is active. An archived defect is read-only until POST /api/v1/bugs/{id}/restore.
+             */
+            archived_at: string | null;
+            /**
+             * Format: uuid
+             * @description BK-3309: who archived the defect. Null when it is active, or when that account was deleted.
+             */
+            archived_by: string | null;
             module: components["schemas"]["BugDetailModule"];
             /** @description BK-1835 — the content version, bumped only by an effective correction (PATCH /api/v1/bugs/{id}). Send it back as `expected_version` when correcting; a status or assignee change never bumps it. */
             content_version: number;
@@ -15883,6 +17035,16 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: date-time
+             * @description BK-3309: when the defect was archived, or null when it is active. An archived defect is read-only until POST /api/v1/bugs/{id}/restore.
+             */
+            archived_at: string | null;
+            /**
+             * Format: uuid
+             * @description BK-3309: who archived the defect. Null when it is active, or when that account was deleted.
+             */
+            archived_by: string | null;
         };
         BugsAggregates: {
             by_severity: {
@@ -15897,6 +17059,11 @@ export interface components {
                 resolved: number;
                 closed: number;
             };
+        };
+        BugArchiveResponse: {
+            bug: components["schemas"]["BugDetail"];
+            /** @description False when the call changed nothing: the defect was already in the state the call asks for. */
+            changed: boolean;
         };
         BugAssignBody: {
             /**
@@ -15945,7 +17112,7 @@ export interface components {
              * @description Set only when `outcome` is `refused`.
              * @enum {string|null}
              */
-            reason: "stale_version" | "status_transition_skipped" | "status_transition_backward" | "not_found" | "write_failed" | null;
+            reason: "stale_version" | "bug_archived" | "status_transition_skipped" | "status_transition_backward" | "not_found" | "write_failed" | null;
             /**
              * @description The Bug's status after the call, or the status it would have for a dry run. `null` when `not_found`.
              * @enum {string|null}
@@ -16201,6 +17368,33 @@ export interface components {
             /** @description 0–500 chars. DEFAULTS TO EMPTY WHEN OMITTED, and the empty value is written straight through — omitting this field CLEARS an existing description with no warning and no way to recover it. Always resend the current description on an edit that is not meant to erase it. */
             description?: string;
         };
+        DuplicatedModule: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            parent_module_id: string | null;
+            path: string;
+            name: string;
+            position: number;
+            description: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ModuleDuplicateCounts: {
+            /** @description Modules created, the new top Module included. */
+            modules: number;
+            user_stories: number;
+            acceptance_criteria: number;
+            atcs: number;
+            /** @description ATCs left out because they could not keep a valid User Story. */
+            atcs_skipped: number;
+        };
+        ModuleDuplicateBody: {
+            /** @description 2-80 chars, at least one letter or number. HTML tags are stripped first. Leave it out for the first free `<name> (copy)`, `<name> (copy 2)`, shortened to fit 80 characters. */
+            new_name?: string;
+        };
         RestoredModule: {
             /** Format: uuid */
             id: string;
@@ -16239,7 +17433,7 @@ export interface components {
             description?: string | null;
             /**
              * Format: uuid
-             * @description Move the module: a UUID re-parents it under that module (carrying its subtree); null moves it to the project root; omit to leave the parent unchanged. Rejects cycles, depth > 6, and cross-project targets. Mutually exclusive with `name`/`description` — combining a move with a rename/description edit returns 422 (`combined_update_and_move`).
+             * @description Move the module: a UUID re-parents it under that module (carrying its subtree); null moves it to the project root; omit to leave the parent unchanged. Rejects cycles, depth > 6, cross-project targets, and a move that would leave an ATC outside its User Story's module branch. Mutually exclusive with `name`/`description` — combining a move with a rename/description edit returns 422 (`combined_update_and_move`).
              */
             parent_module_id?: string | null;
         };
@@ -16670,7 +17864,7 @@ export interface components {
             /** Format: uuid */
             project_id: string;
             /** @enum {string} */
-            view_kind: "traceability" | "run_history" | "bugs" | "workbench";
+            view_kind: "traceability" | "run_history" | "bugs" | "workbench" | "test_runs";
             name: string;
             state: {
                 [key: string]: string;
@@ -16698,7 +17892,7 @@ export interface components {
             /** Format: uuid */
             project_id: string;
             /** @enum {string} */
-            view_kind: "traceability" | "run_history" | "bugs" | "workbench";
+            view_kind: "traceability" | "run_history" | "bugs" | "workbench" | "test_runs";
             /** @description 1–80 characters (code points), trimmed. Unique per member, project and surface, case-insensitive. */
             name: string;
             /** @description The surface's own URL query parameters, e.g. { "severity": "P1,P2", "module": "<uuid>" }. Never empty. */
@@ -16715,7 +17909,7 @@ export interface components {
         };
         SavedViewCreateBody: {
             /** @enum {string} */
-            view_kind: "traceability" | "run_history" | "bugs" | "workbench";
+            view_kind: "traceability" | "run_history" | "bugs" | "workbench" | "test_runs";
             /** @description 1–80 characters after trimming; no control characters. */
             name: string;
             /** @description At least one filter; keys and values must be valid for the surface. */
@@ -16775,6 +17969,28 @@ export interface components {
             description?: string;
             /** @description 0–100 chars after normalize. Defaults to empty. */
             goal?: string;
+        };
+        ProjectTest: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description How many ATCs the Test chains. */
+            step_count: number;
+            tags: string[];
+            /** @enum {string} */
+            automation_status: "manual-only" | "candidate" | "automated";
+            /**
+             * Format: date-time
+             * @description Only with `include_archived=true`. Null while the Test is active.
+             */
+            archived_at?: string | null;
+            /**
+             * Format: uuid
+             * @description Only with `include_archived=true`. Null while the Test is active, or when that account was deleted.
+             */
+            archived_by?: string | null;
         };
         StoryTraceabilityPayload: {
             story: components["schemas"]["TraceabilityStory"];
@@ -17045,13 +18261,13 @@ export interface components {
              * @enum {string}
              */
             executor_mode?: "human" | "agent" | "ci";
-            /** @description Domain idempotency token (distinct from the Idempotency-Key header). A same (test_id, start_token) within 24h returns the existing Run (HTTP 200). Omit it to mint a fresh one server-side (always a new Run). Gotcha: the same start_token inside 24h returns the existing Run even when it was closed (finished, aborted, or stale-aborted by the inactivity timeout), so restarting after a stale abort needs a NEW start_token. BK-1995: the same start_token with different CI details (commit, branch, pipeline_name, pipeline_url) is 409 `ci_context_conflict` and opens nothing. */
+            /** @description Domain idempotency token (distinct from the Idempotency-Key header). A same (test_id, start_token) within 24h returns the existing Run (HTTP 200). Omit it to start a new Run for each new Idempotency-Key; repeating the request with the same key returns the stored response. Gotcha: the same start_token inside 24h returns the existing Run even when it was closed (finished, aborted, or stale-aborted by the inactivity timeout), so restarting after a stale abort needs a NEW start_token. BK-1995: the same start_token with different CI details (commit, branch, pipeline_name, pipeline_url) is 409 `ci_context_conflict` and opens nothing. A start_token holding a NUL character or an unpaired UTF-16 surrogate is refused with 422 `validation_failed`. */
             start_token?: string;
             /** @description BK-1995 CI context: the commit under test, hexadecimal, 7 to 64 characters, any case (stored lower-cased). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             commit?: string;
-            /** @description BK-1995 CI context: the branch under test, 1 to 255 characters, surrounding whitespace trimmed, line breaks and control characters refused. An empty branch is refused: a pipeline running on a tag sends the tag name here (for example `v1.4.0`). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
+            /** @description BK-1995 CI context: the branch under test, 1 to 255 characters, surrounding whitespace trimmed, line breaks, control characters and unpaired UTF-16 surrogates refused. An empty branch is refused: a pipeline running on a tag sends the tag name here (for example `v1.4.0`). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             branch?: string;
-            /** @description BK-1995 CI context: the pipeline name, 1 to 100 characters, surrounding whitespace trimmed, line breaks and control characters refused. Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
+            /** @description BK-1995 CI context: the pipeline name, 1 to 100 characters, surrounding whitespace trimmed, line breaks, control characters and unpaired UTF-16 surrogates refused. Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             pipeline_name?: string;
             /** @description BK-1995 CI context: a link to the pipeline run, http or https only, at most 2048 characters, no whitespace and no credentials (`https://user:secret@host` is refused). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             pipeline_url?: string;
@@ -17275,9 +18491,9 @@ export interface components {
             idempotency_key?: string;
             /** @description BK-1995 CI context: the commit under test, hexadecimal, 7 to 64 characters, any case (stored lower-cased). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             commit?: string;
-            /** @description BK-1995 CI context: the branch under test, 1 to 255 characters, surrounding whitespace trimmed, line breaks and control characters refused. An empty branch is refused: a pipeline running on a tag sends the tag name here (for example `v1.4.0`). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
+            /** @description BK-1995 CI context: the branch under test, 1 to 255 characters, surrounding whitespace trimmed, line breaks, control characters and unpaired UTF-16 surrogates refused. An empty branch is refused: a pipeline running on a tag sends the tag name here (for example `v1.4.0`). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             branch?: string;
-            /** @description BK-1995 CI context: the pipeline name, 1 to 100 characters, surrounding whitespace trimmed, line breaks and control characters refused. Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
+            /** @description BK-1995 CI context: the pipeline name, 1 to 100 characters, surrounding whitespace trimmed, line breaks, control characters and unpaired UTF-16 surrogates refused. Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             pipeline_name?: string;
             /** @description BK-1995 CI context: a link to the pipeline run, http or https only, at most 2048 characters, no whitespace and no credentials (`https://user:secret@host` is refused). Optional. An invalid value is refused with 422 `validation_failed`, `details.field` naming the field, and a message that starts with the field name; nothing is recorded. */
             pipeline_url?: string;
@@ -17385,6 +18601,21 @@ export interface components {
             verdict: "passed" | "failed";
             /** @description Optional plain-text outcome summary, at most 4000 characters after trimming. Blank or whitespace-only is stored as empty (null). */
             summary?: string | null;
+        };
+        TestPlanDuplicateResponse: {
+            test_plan: components["schemas"]["TestPlan"];
+            /** @description Tests copied into the new plan. */
+            copied_count: number;
+            /** @description Archived Tests of the source that were not copied. */
+            left_out_count: number;
+        };
+        TestPlanDuplicateBody: {
+            /** @description Required. 1–100 chars after normalize. Unique per project, case-insensitive. */
+            name: string;
+            /** @description 0–500 chars. Leave it out to keep the source's; send an empty string to clear it. */
+            description?: string;
+            /** @description 0–100 chars after normalize. Leave it out to keep the source's; send an empty string to clear it. */
+            goal?: string;
         };
         TestPlanUpdateResponse: {
             test_plan: components["schemas"]["TestPlan"];
@@ -17750,6 +18981,36 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        MovedUserStory: {
+            user_story: components["schemas"]["UserStory"] & unknown;
+            /** @description False when the story is already in that Module. On a dry run, whether the move would change it. */
+            changed: boolean;
+            /** @description ATCs that change Module, archived ones included. */
+            atcs_moved: number;
+            /** @description How many of `atcs_moved` are archived. */
+            atcs_archived: number;
+        };
+        UserStoryMoveBody: {
+            /**
+             * Format: uuid
+             * @description The destination: an active Module of the same project.
+             */
+            module_id: string;
+            /** @description With `true`, answers the same counts or the same refusal the move would give, and writes nothing. */
+            dry_run?: boolean;
+        };
+        RestoredUserStory: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description False when the call changed nothing: the story was already active. */
+            changed: boolean;
+            /** @description One when the story came back, zero when nothing changed. */
+            user_stories: number;
+            acceptance_criteria: number;
+            /** @description ATCs back. One whose Module is archived passes to that Module and is not counted. */
+            atcs: number;
+        };
         UserStoryUpdateBody: {
             /** @description 3–200 chars. */
             title?: string;
@@ -18044,7 +19305,7 @@ export interface components {
             aggregates: components["schemas"]["BugsAggregates"] & unknown;
             /** @description Opaque token for the next page with the same filters, or `null` when this page holds the last matching defect. Paging until `null` reaches every defect: there is no cap. */
             next_cursor: string | null;
-            /** @description Every defect of the workspace the caller can see, unfiltered and exact, defects on archived modules excluded. Not affected by any filter or by `limit`. The sidebar's "Bug Reports" badge shows the same number. */
+            /** @description Every defect of the workspace the caller can see, unfiltered and exact, archived defects and defects on archived modules excluded. Not affected by any filter or by `limit`. The sidebar's "Bug Reports" badge shows the same number. */
             workspace_bug_count: number;
         };
         WorkspaceBug: {
@@ -18087,6 +19348,26 @@ export interface components {
              * @description When the defect was filed: the second ordering key, newest first, then id descending.
              */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description BK-3309: when the defect was archived. Always null in the active list.
+             */
+            archived_at: string | null;
+            /**
+             * Format: uuid
+             * @description BK-3309: who archived it, or null when active or when that account was deleted.
+             */
+            archived_by: string | null;
+            /** @description The resolved `archived_by`; `email` is null when it cannot be resolved. */
+            archiver: {
+                /** Format: uuid */
+                user_id: string;
+                email: string | null;
+            } | null;
+        };
+        ArchivedWorkspaceBugs: components["schemas"]["WorkspaceBugs"] & {
+            /** @description Every archived defect of the workspace the caller can see, unfiltered and exact. */
+            workspace_bug_count?: number;
         };
         ChatEntityCard: {
             /** @enum {string} */
@@ -18505,7 +19786,10 @@ export interface components {
             created_at: string;
         };
         WorkspaceCreateBody: {
-            /** @example Acme QA */
+            /**
+             * @description Workspace name, trimmed, then 1 to 80 characters counted in code points. Control characters and names with no visible character are refused with 422 `validation_failed`.
+             * @example Acme QA
+             */
             name: string;
             /**
              * @description URL slug. Must match `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`: lowercase letters and digits plus hyphens, 3 to 40 characters, and no leading or trailing hyphen. Uppercase, underscores, spaces and other characters are rejected with 422 `validation_failed`. A further 422 rejects 16 reserved slugs that would shadow app routes: `admin`, `api`, `app`, `auth`, `docs`, `invites`, `login`, `logout`, `onboarding`, `projects`, `public`, `qa`, `settings`, `static`, `workspaces`, `_next`. A slug already taken by another workspace returns 409 `conflict`.
@@ -18525,7 +19809,7 @@ export interface components {
         };
         /** @description At least one field is required. An empty object `{}` parses cleanly against this schema but is rejected by the handler with 400 `bad_request` ("Provide at least one field to update."), so the constraint is not visible in the schema itself. */
         WorkspacePatchBody: {
-            /** @description New display name. The only mutable field today — slug rotation is post-MVP. */
+            /** @description New display name, trimmed, then 1 to 80 characters counted in code points. Control characters and names with no visible character are refused with 422. The only mutable field today: a `slug` key is ignored. */
             name?: string;
         };
         WorkspaceDeleteResponse: {

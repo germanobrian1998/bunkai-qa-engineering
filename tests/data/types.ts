@@ -8,6 +8,7 @@
  *   api/schemas/{domain}.types.ts → import from '@schemas/{domain}.types'
  */
 
+import type { AtcDetail, CriterionNode, ModuleDuplicateCounts, ModuleNode, StoryNode } from '@schemas/modules.types';
 import type { CiDetails, CiDetailsRead, RunComparison, RunReportItem, RunReportPage, WorkspaceRun } from '@schemas/runs.types';
 import type { FinishRunBody, GetTestResponse, MarkStepBody } from '@schemas/tests.types';
 
@@ -301,4 +302,56 @@ export interface ReplayRow {
 export interface ConflictRow {
   label: string
   retry: CiDetails
+}
+
+export interface DuplicateRequest {
+  moduleId: string
+  newName?: string
+  idempotencyKey?: string
+}
+
+export interface SeededModuleTree {
+  projectId: string
+  workspaceId: string
+  storeId: string
+  token: string
+  source: { id: string, name: string, parentId: string, description: string }
+  storyId: string
+  criterionIds: string[]
+  atcIds: string[]
+}
+
+export interface ModuleSnapshot {
+  modules: ModuleNode[]
+  stories: StoryNode[]
+  criteria: CriterionNode[]
+  atcs: AtcDetail[]
+}
+
+export interface ModuleOutline {
+  name: string
+  description: string | null
+  stories: { title: string, description: string | null, criteria: { title: string, description: string | null }[] }[]
+  atcs: (Pick<AtcDetail, 'title' | 'layer' | 'technique' | 'priority' | 'tags'> & {
+    steps: Omit<AtcDetail['steps'][number], 'id'>[]
+    assertions: Omit<AtcDetail['assertions'][number], 'id'>[]
+    story: string
+    criteria: string[]
+  })[]
+  children: ModuleOutline[]
+}
+
+export type ArchivedItem = 'sub-module' | 'story' | 'criterion' | 'atc' | 'bound criterion' | 'only criterion';
+
+export interface ArchivedItemRow {
+  archived: ArchivedItem
+  label: string
+  counts: ModuleDuplicateCounts
+  copied: { modules: string[], stories: string[], criteria: string[], atcs: { title: string, criteria: string[] }[] }
+}
+
+export interface TakenNameRow {
+  label: string
+  holder: 'active' | 'archived'
+  newName: string
 }

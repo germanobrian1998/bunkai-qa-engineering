@@ -1,4 +1,5 @@
 import type { APIResponse } from '@playwright/test';
+import type { UpdateUserStoryBody, UpdateUserStoryResponse } from '@schemas/modules.types';
 import type {
   CreateAcceptanceCriterionBody,
   CreateAcceptanceCriterionResponse,
@@ -25,10 +26,10 @@ export class StructureApi extends ApiBase {
   }
 
   @step
-  async createModule(args: { projectId: string, name: string }): Promise<[APIResponse, CreateModuleResponse]> {
+  async createModule(args: { projectId: string, name: string, parentId?: string, description?: string }): Promise<[APIResponse, CreateModuleResponse]> {
     const [response, body] = await this.apiPOST<CreateModuleResponse, CreateModuleBody>(
       `/v1/projects/${args.projectId}/modules`,
-      { name: args.name },
+      { name: args.name, parent_module_id: args.parentId, description: args.description },
     );
     expect(response.status()).toBe(201);
     return [response, body];
@@ -42,14 +43,38 @@ export class StructureApi extends ApiBase {
   }
 
   @step
-  async createUserStory(args: { moduleId: string, title: string }): Promise<[APIResponse, CreateUserStoryResponse]> {
+  async createUserStory(args: { moduleId: string, title: string, externalId?: string }): Promise<[APIResponse, CreateUserStoryResponse]> {
     const [response, body] = await this.apiPOST<CreateUserStoryResponse, CreateUserStoryBody>(
       `/v1/modules/${args.moduleId}/user-stories`,
-      { title: args.title },
+      { title: args.title, external_id: args.externalId },
       { headers: { 'Idempotency-Key': randomUUID() } },
     );
     expect(response.status()).toBe(201);
     return [response, body];
+  }
+
+  @step
+  async markStoryReady(storyId: string): Promise<[APIResponse, UpdateUserStoryResponse]> {
+    const [response, body] = await this.apiPATCH<UpdateUserStoryResponse, UpdateUserStoryBody>(
+      `/v1/user-stories/${storyId}`,
+      { status: 'ready_to_test' },
+    );
+    expect(response.status()).toBe(200);
+    return [response, body];
+  }
+
+  @step
+  async archiveUserStory(storyId: string): Promise<APIResponse> {
+    const [response] = await this.apiDELETE(`/v1/user-stories/${storyId}`);
+    expect(response.status()).toBe(200);
+    return response;
+  }
+
+  @step
+  async archiveAcceptanceCriterion(criterionId: string): Promise<APIResponse> {
+    const [response] = await this.apiDELETE(`/v1/acceptance-criteria/${criterionId}`);
+    expect(response.status()).toBe(200);
+    return response;
   }
 
   @step

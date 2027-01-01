@@ -1,0 +1,28 @@
+# ATC Spec: BK-3639. Leave out and count the ATC that cannot keep its Story
+
+> Component: `ModulesApi`. Story BK-3318 (AC5)
+
+## Contract
+
+```typescript
+@atc('BK-3639')
+async duplicateLeavingOutAtc(args: { moduleId: string }): Promise<[APIResponse, DuplicateModuleResponse]>
+```
+
+Fixed: 201; counts modules 1, user_stories 1, acceptance_criteria 1, atcs 1, atcs_skipped 1.
+
+## Rows (2)
+
+Project `QA BK-3318 Module Duplicate`, workspace `QA Kata Test Lifecycle`.
+
+| # | Module | ATC left out | Its Story |
+|---|--------|--------------|-----------|
+| 1 | `jungla-bk3318-tc17-atc` | `jungla-bk3318-tc17-stranded-atc` | active, in Module `jungla-bk3318-tc17-story` |
+| 2 | `jungla-bk3318-tc18` | `jungla-bk3318-tc18-archived-story-atc` | archived, in the same Module |
+
+## Test level
+
+- Before the action, the Module and the ATC exist by name; otherwise `fixture broken: ...`.
+- The copy holds only the other ATC, bound to the copied Story.
+- The left-out ATC is still active in the source Module.
+- Teardown archives the copy and nothing else.
