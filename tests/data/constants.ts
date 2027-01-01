@@ -27,6 +27,7 @@ export const RUN_FIXTURES = {
       agent: { passed: 2 },
       ci: { passed: 1 },
     },
+    window: { dateTo: '2026-11-18' },
   },
   empty: {
     slug: 'kata-bk225-empty-runs',

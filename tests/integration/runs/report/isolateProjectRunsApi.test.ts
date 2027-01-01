@@ -16,7 +16,7 @@ test.describe('BK-225: Report answers 404 for a project of another workspace', (
     session = await steps.openOwnerSession({ reader: true });
     member = await steps.openMemberSession(session);
     foreign = await steps.discoverProject({ api: member.api, role: 'member', workspaceId: member.ownWorkspaceId, slug: RUN_FIXTURES.automatedOnly.slug });
-    await steps.assertComposition({ api: member.api, role: 'member', project: foreign, recipe: RUN_FIXTURES.automatedOnly.recipe });
+    await steps.assertComposition({ api: member.api, role: 'member', project: foreign, recipe: RUN_FIXTURES.automatedOnly.recipe, window: RUN_FIXTURES.automatedOnly.window });
   });
 
   test.afterAll(async () => {
