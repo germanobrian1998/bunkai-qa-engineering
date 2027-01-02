@@ -73,28 +73,23 @@ export class ModuleTreeSteps extends TestContext {
     source.copyId = args.copyId;
   }
 
-  private async archiveCopies(source: WatchedSource): Promise<string[]> {
-    const { api, copyId } = source;
-    if (copyId !== null) {
-      await api.structure.archiveModuleOnce(copyId);
-      return [copyId];
+  private async findOwnCopy(source: WatchedSource): Promise<string | null> {
+    if (source.copyId !== null) {
+      return source.copyId;
     }
     const foundIds = await this.findNewCopies(source);
-    for (const id of foundIds) {
-      await api.structure.archiveModule(id);
-    }
-    return foundIds;
+    return foundIds.length === 1 ? foundIds[0] : null;
   }
 
-  private async reportUnknownSiblings(args: { source: WatchedSource, archivedIds: string[] }): Promise<void> {
-    const { source, archivedIds } = args;
+  private async reportUnknownSiblings(args: { source: WatchedSource, ownIds: string[] }): Promise<void> {
+    const { source, ownIds } = args;
     const [response, tree] = await source.api.bug.listModules(source.projectId);
     expect(response.status(), 'siblings check: module tree').toBe(200);
     const unknown = tree.modules
       .filter(module => module.parent_module_id === source.parentId)
-      .filter(module => !source.knownModuleIds.has(module.id) && !archivedIds.includes(module.id));
+      .filter(module => !source.knownModuleIds.has(module.id) && !ownIds.includes(module.id));
     if (unknown.length > 0) {
-      console.warn(`Not archived: new Modules next to ${source.sourceId} that this run did not record: ${unknown.map(module => `${module.name} (${module.id})`).join(', ')}`);
+      console.warn(`Not archived: new Modules next to ${source.sourceId} that this run cannot claim as its own: ${unknown.map(module => `${module.name} (${module.id})`).join(', ')}`);
     }
   }
 
@@ -371,23 +366,26 @@ export class ModuleTreeSteps extends TestContext {
     const errors: unknown[] = [];
     const failures: string[] = [];
     const watched = this.watched.splice(0);
-    const archivedIds: string[] = [];
+    const ownIds: string[] = [];
     for (const source of watched) {
       try {
-        archivedIds.push(...await this.archiveCopies(source));
+        const copyId = await this.findOwnCopy(source);
+        if (copyId !== null) {
+          ownIds.push(copyId);
+          await source.api.structure.archiveModuleOnce(copyId);
+        }
       }
       catch (error) {
-        failures.push(`could not archive the copies of Module ${source.sourceId}`);
+        failures.push(`could not archive the copy of Module ${source.sourceId}`);
         errors.push(error);
       }
     }
     for (const source of watched) {
       try {
-        await this.reportUnknownSiblings({ source, archivedIds });
+        await this.reportUnknownSiblings({ source, ownIds });
       }
       catch (error) {
-        failures.push(`could not check the Modules next to ${source.sourceId}`);
-        errors.push(error);
+        console.warn(`Could not check the Modules next to ${source.sourceId}: ${String(error)}`);
       }
     }
     for (const module of this.created.splice(0)) {
