@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-12-31T18:01:58.496Z",
+  "generatedAt": "2027-01-02T00:53:24.306Z",
   "components": {
     "api": [
       {
@@ -85,6 +85,33 @@
         "file": "InviteApi.ts",
         "relativePath": "tests/components/api/InviteApi.ts",
         "atcs": []
+      },
+      {
+        "name": "ModulesApi",
+        "file": "ModulesApi.ts",
+        "relativePath": "tests/components/api/ModulesApi.ts",
+        "atcs": [
+          {
+            "id": "BK-3624",
+            "method": "duplicateModuleSuccessfully",
+            "line": 33
+          },
+          {
+            "id": "BK-3634",
+            "method": "duplicateWithoutArchived",
+            "line": 51
+          },
+          {
+            "id": "BK-3638",
+            "method": "duplicateKeepingStoryAbove",
+            "line": 61
+          },
+          {
+            "id": "BK-3639",
+            "method": "duplicateLeavingOutAtc",
+            "line": 71
+          }
+        ]
       },
       {
         "name": "PlansApi",
@@ -506,6 +533,23 @@
       ]
     },
     {
+      "name": "ModuleTreeSteps",
+      "file": "ModuleTreeSteps.ts",
+      "relativePath": "tests/components/steps/ModuleTreeSteps.ts",
+      "methods": [
+        "createChild",
+        "findSeededModule",
+        "readActivitySinceSeed",
+        "seedAtcUnderStoryAbove",
+        "seedCheckoutTree",
+        "seedFullTree",
+        "seedWithArchived",
+        "snapshot",
+        "teardown",
+        "watchCopies"
+      ]
+    },
+    {
       "name": "OfferSurfaceSteps",
       "file": "OfferSurfaceSteps.ts",
       "relativePath": "tests/components/steps/OfferSurfaceSteps.ts",
@@ -562,10 +606,10 @@
     }
   ],
   "summary": {
-    "totalComponents": 23,
-    "totalATCs": 62,
-    "apiComponents": 13,
+    "totalComponents": 24,
+    "totalATCs": 66,
+    "apiComponents": 14,
     "uiComponents": 10,
-    "stepsModules": 6
+    "stepsModules": 7
   }
 }

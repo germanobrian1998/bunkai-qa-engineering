@@ -23,6 +23,7 @@ import { AuthApi } from '@api/AuthApi';
 import { BugApi } from '@api/BugApi';
 import { DisplayNameApi } from '@api/DisplayNameApi';
 import { InviteApi } from '@api/InviteApi';
+import { ModulesApi } from '@api/ModulesApi';
 import { PlansApi } from '@api/PlansApi';
 import { RunsApi } from '@api/RunsApi';
 import { RunUploadsApi } from '@api/RunUploadsApi';
@@ -68,6 +69,8 @@ export class ApiFixture extends ApiBase {
 
   readonly plans: PlansApi;
 
+  readonly modules: ModulesApi;
+
   constructor(options: TestContextOptions) {
     super(options);
 
@@ -85,6 +88,7 @@ export class ApiFixture extends ApiBase {
     this.structure = new StructureApi(options);
     this.search = new SearchApi(options);
     this.plans = new PlansApi(options);
+    this.modules = new ModulesApi(options);
   }
 
   // ============================================
@@ -110,6 +114,7 @@ export class ApiFixture extends ApiBase {
     this.structure.setAuthToken(token);
     this.search.setAuthToken(token);
     this.plans.setAuthToken(token);
+    this.modules.setAuthToken(token);
   }
 
   /**
@@ -130,5 +135,6 @@ export class ApiFixture extends ApiBase {
     this.structure.clearAuthToken();
     this.search.clearAuthToken();
     this.plans.clearAuthToken();
+    this.modules.clearAuthToken();
   }
 }

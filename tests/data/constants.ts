@@ -1,4 +1,4 @@
-import type { ConflictRow, InvalidDetailRow, JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RecordDetailsRow, ReplayRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
+import type { ArchivedItemRow, ConflictRow, InvalidDetailRow, JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RecordDetailsRow, ReplayRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
 import type { CiDetailsRead } from '@schemas/runs.types';
 
 export const RUN_REPORT_PAGE_SIZE = 50;
@@ -342,4 +342,53 @@ export const CONFLICT_ROWS: ConflictRow[] = [
   { label: 'another branch', retry: { branch: 'main' } },
   { label: 'no details', retry: {} },
   { label: 'the same branch plus a commit', retry: { branch, commit } },
+];
+
+export const MODULE_DUPLICATE_PROJECT = 'kata-bk3318';
+
+export const MODULE_DUPLICATE_SEEDS = {
+  projectSlug: 'qa-bk-3318-module-duplicate',
+  atcQuery: 'jungla',
+} as const;
+
+const CHECKOUT_CRITERIA = ['The cart is kept', 'The total is shown'];
+
+export const DESCRIBED_STORY = {
+  title: 'Member checkout',
+  description: 'For buyers with an account',
+  criterion: { title: 'The saved address is offered', description: 'The default address comes first' },
+} as const;
+
+export const LIGHT_TREE_COUNTS = { modules: 2, user_stories: 1, acceptance_criteria: 2, atcs: 2, atcs_skipped: 0 };
+export const FULL_TREE_COUNTS = { modules: 4, user_stories: 2, acceptance_criteria: 3, atcs: 2, atcs_skipped: 0 };
+export const STORY_ABOVE_COUNTS = { modules: 1, user_stories: 0, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 };
+export const LEFT_OUT_COUNTS = { modules: 1, user_stories: 1, acceptance_criteria: 1, atcs: 1, atcs_skipped: 1 };
+
+export const LIGHT_TREE_COPY: ArchivedItemRow['copied'] = {
+  modules: ['Checkout (copy)', 'Payment'],
+  stories: ['Guest checkout'],
+  criteria: CHECKOUT_CRITERIA,
+  atcs: [
+    { title: 'Pay with a card', criteria: CHECKOUT_CRITERIA },
+    { title: 'Pay with a wallet', criteria: ['The cart is kept'] },
+  ],
+};
+
+export const ARCHIVED_ITEM_ROWS: ArchivedItemRow[] = [
+  { archived: 'sub-module', label: 'an archived sub-module with content', counts: LIGHT_TREE_COUNTS, copied: LIGHT_TREE_COPY },
+  { archived: 'story', label: 'an archived Story with AC and ATC', counts: LIGHT_TREE_COUNTS, copied: LIGHT_TREE_COPY },
+  { archived: 'criterion', label: 'an archived AC', counts: LIGHT_TREE_COUNTS, copied: LIGHT_TREE_COPY },
+  { archived: 'atc', label: 'an archived ATC', counts: LIGHT_TREE_COUNTS, copied: LIGHT_TREE_COPY },
+  {
+    archived: 'bound criterion',
+    label: 'an archived AC also bound to the ATC',
+    counts: { modules: 1, user_stories: 1, acceptance_criteria: 1, atcs: 1, atcs_skipped: 0 },
+    copied: { modules: ['Checkout (copy)'], stories: ['Guest checkout'], criteria: ['The cart is kept'], atcs: [{ title: 'Pay with a card', criteria: ['The cart is kept'] }] },
+  },
+  {
+    archived: 'only criterion',
+    label: 'an archived AC, the only one bound to the ATC',
+    counts: { modules: 1, user_stories: 1, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 },
+    copied: { modules: ['Checkout (copy)'], stories: ['Guest checkout'], criteria: [], atcs: [{ title: 'Pay with a card', criteria: [] }] },
+  },
 ];

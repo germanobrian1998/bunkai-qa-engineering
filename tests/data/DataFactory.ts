@@ -122,6 +122,18 @@ export class DataFactory {
     return `Kata isolated ${this.createTestId('bk596')}`;
   }
 
+  static createSearchToken(): string {
+    return `k${faker.string.alphanumeric({ length: 11, casing: 'lower' })}`;
+  }
+
+  static createJiraKey(): string {
+    return `KATA-${faker.number.int({ min: 10_000_000, max: 999_999_999 })}`;
+  }
+
+  static createKeyOfLength(length: number): string {
+    return faker.string.alphanumeric(length);
+  }
+
   static createTitleOfLength(args: { character: string, count: number }): string {
     return args.character.repeat(args.count);
   }

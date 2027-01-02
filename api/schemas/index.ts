@@ -12,6 +12,7 @@
 
 export type * from './account.types';
 export type * from './auth.types';
+export type * from './modules.types';
 export type * from './runs.types';
 export type * from './tests.types';
 export type * from './workspace.types';
