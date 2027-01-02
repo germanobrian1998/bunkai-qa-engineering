@@ -15,7 +15,7 @@ import { config, env } from '@variables';
 const baseURL = config.baseUrl;
 
 // Specs that need role sessions (BK-572). Owned by the *-roles projects only.
-const ROLE_SPECS = ['**/workspace/members/**', '**/runs/report/**', '**/integration/**/account/display-name/**', '**/test-lifecycle/**', '**/integration/modules/**', '**/e2e/modules/**'];
+const ROLE_SPECS = ['**/workspace/members/**', '**/runs/report/**', '**/integration/**/account/display-name/**', '**/test-lifecycle/**', '**/integration/modules/**', '**/e2e/modules/**', '**/e2e/command-palette/**'];
 
 // Gate: the role projects (role-sessions-setup, *-roles) are active ONLY on staging
 // AND with all four role accounts set (e.g. CI without the role secrets skips them);
@@ -172,7 +172,7 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         storageState: config.auth.storageStatePath,
       },
-      testMatch: roleMatch(['**/e2e/**/workspace/members/**/*.test.ts', '**/e2e/**/runs/report/**/*.test.ts', '**/e2e/**/test-lifecycle/**/*.test.ts', '**/e2e/modules/**/*.test.ts']),
+      testMatch: roleMatch(['**/e2e/**/workspace/members/**/*.test.ts', '**/e2e/**/runs/report/**/*.test.ts', '**/e2e/**/test-lifecycle/**/*.test.ts', '**/e2e/modules/**/*.test.ts', '**/e2e/command-palette/**/*.test.ts']),
       dependencies: roleDeps(['ui-setup']),
     },
 

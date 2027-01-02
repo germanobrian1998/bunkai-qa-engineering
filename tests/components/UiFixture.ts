@@ -18,6 +18,8 @@ import type { TestContextOptions } from '@TestContext';
 
 import { AccountPage } from '@ui/AccountPage';
 import { AtcDetailPage } from '@ui/AtcDetailPage';
+import { BugsListPage } from '@ui/BugsListPage';
+import { CommandPalettePage } from '@ui/CommandPalettePage';
 import { LoginPage } from '@ui/LoginPage';
 import { MembersPage } from '@ui/MembersPage';
 import { PlanFiguresPage } from '@ui/PlanFiguresPage';
@@ -59,6 +61,10 @@ export class UiFixture extends UiBase {
 
   readonly explorer: ProjectExplorerPage;
 
+  readonly palette: CommandPalettePage;
+
+  readonly bugsList: BugsListPage;
+
   constructor(options: TestContextOptions) {
     super(options);
 
@@ -74,5 +80,7 @@ export class UiFixture extends UiBase {
     this.traceability = new TraceabilityPage(options);
     this.atcDetail = new AtcDetailPage(options);
     this.explorer = new ProjectExplorerPage(options);
+    this.palette = new CommandPalettePage(options);
+    this.bugsList = new BugsListPage(options);
   }
 }

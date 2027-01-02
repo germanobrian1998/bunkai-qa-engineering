@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2027-01-02T01:13:03.503Z",
+  "generatedAt": "2027-01-02T02:39:39.757Z",
   "components": {
     "api": [
       {
@@ -386,6 +386,34 @@
         ]
       },
       {
+        "name": "BugsListPage",
+        "file": "BugsListPage.ts",
+        "relativePath": "tests/components/ui/BugsListPage.ts",
+        "atcs": []
+      },
+      {
+        "name": "CommandPalettePage",
+        "file": "CommandPalettePage.ts",
+        "relativePath": "tests/components/ui/CommandPalettePage.ts",
+        "atcs": [
+          {
+            "id": "BK-2847",
+            "method": "openCreateForm",
+            "line": 100
+          },
+          {
+            "id": "BK-2853",
+            "method": "showModuleBugs",
+            "line": 126
+          },
+          {
+            "id": "BK-2861",
+            "method": "showModuleBugsAsViewer",
+            "line": 142
+          }
+        ]
+      },
+      {
         "name": "LoginPage",
         "file": "LoginPage.ts",
         "relativePath": "tests/components/ui/LoginPage.ts",
@@ -536,6 +564,17 @@
   },
   "steps": [
     {
+      "name": "CommandPaletteSteps",
+      "file": "CommandPaletteSteps.ts",
+      "relativePath": "tests/components/steps/CommandPaletteSteps.ts",
+      "methods": [
+        "listCreatedSinceTest",
+        "seedNamesakeModules",
+        "seedUniqueModule",
+        "teardown"
+      ]
+    },
+    {
       "name": "DisplayNameSteps",
       "file": "DisplayNameSteps.ts",
       "relativePath": "tests/components/steps/DisplayNameSteps.ts",
@@ -643,10 +682,10 @@
     }
   ],
   "summary": {
-    "totalComponents": 25,
-    "totalATCs": 72,
+    "totalComponents": 27,
+    "totalATCs": 75,
     "apiComponents": 14,
-    "uiComponents": 11,
-    "stepsModules": 7
+    "uiComponents": 13,
+    "stepsModules": 8
   }
 }

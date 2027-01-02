@@ -80,6 +80,8 @@ Reused as setup only: `TestLifecycleSteps.openMemberArena`, `openScopedSession`,
 | ATC that cannot keep its Story | Discover | `jungla-bk3318-tc17-atc`, `jungla-bk3318-tc18` | per test | only the copy of the run is archived (D6) |
 | PATs | Generate, 1 day | `mintBearer` (`null`: no workspace) | `beforeAll` | revoked in teardown |
 
+The BK-2548 suite also seeds its own Modules in `kata-bk3318`, at the root and named `Kata BK-2548 <search word>`, and archives them.
+
 ## 5. Test Scenarios
 
 Test names: `BK-<TC key>: should ...`, `describe('BK-3318: ...')`.
