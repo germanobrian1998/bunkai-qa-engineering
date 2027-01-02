@@ -23,7 +23,8 @@ ADR check: nothing passes the three gates; every decision is ticket-local.
 | D4 Nothing was created (BK-2847) | In the ATC: the browser sends no write to `/api/v1/atcs` or `/api/v1/tests`. In the test: the activity since the seed holds no other `atc.created` or `test.created` of the member | The API has no list of the ATCs of a Project, so a count is not available |
 | D5 Absence for a Viewer (BK-2861) | Checked before typing, and again after a search has answered and the input is cleared | The Project screen publishes the permission in an effect. A single early check could pass before the permission arrives |
 | D6 Opening the palette | `Ctrl+K` retried with `toPass` until the palette is visible | The shortcut works only after hydration. A repeat is safe because the shortcut never closes |
-| D7 Folder and config | `tests/e2e/command-palette/`, added to `ROLE_SPECS` and to the `e2e-roles` project | The cases need the member and viewer sessions |
+| D7 Folder and config | `tests/e2e/command-palette/`, added to `ROLE_SPECS` and to the `e2e-roles` and `smoke-roles-ui` projects | The cases need the member and viewer sessions. `smoke-roles-ui` selects only `@smoke`, so it runs none of them today |
+| D8 No search before the choice (BK-2847) | A `waitForRequest` of 1 second on the search path must end in its timeout, and the request record kept since before the palette opened must hold no search. Any other error fails the test | The product delays the search by 250 ms, so an instant check could pass before a wrong request is sent. An absence has no event to wait for, so this is the one fixed wait of the suite |
 
 ### UI elements
 
@@ -48,9 +49,9 @@ All three start on a screen the test already opened.
 
 | ATC ID | Component | Method | Fixed assertions |
 |--------|-----------|--------|------------------|
-| BK-2847 | `CommandPalettePage` | `openCreateForm({ action, input, path })` | Actions are exactly Create ATC (highlighted), Create Test; no search request; palette closed; exact URL without query; empty form; no write request |
-| BK-2853 | `CommandPalettePage` | `showModuleBugs({ moduleName, entries, target })` | Exactly two Show Bugs entries, each naming its Project; palette closed; exact URL with only `module` |
-| BK-2861 | `CommandPalettePage` | `showModuleBugsAsViewer({ moduleName, moduleId, slug })` | No Actions group and no create entry, before typing and after a search; no header create button; exact URL |
+| BK-2847 | `CommandPalettePage` | `openCreateForm({ action, input, path })` | Actions are exactly Create ATC (highlighted), Create Test; no search request (D8); palette closed; exact URL without query; empty form; no write request |
+| BK-2853 | `CommandPalettePage` | `showModuleBugs({ moduleName, entries, target })` | Exactly two Show Bugs entries, each with the Module name and its Project; palette closed; exact URL with only `module` |
+| BK-2861 | `CommandPalettePage` | `showModuleBugsAsViewer({ moduleName, moduleId, slug })` | No header create button; no Actions group and no create entry, before typing and after a search is cleared; exact URL |
 
 ### New helpers (no `@atc`)
 
@@ -61,7 +62,7 @@ All three start on a screen the test already opened.
 | `BugApi` | `archiveBug` | Teardown, asserts 200 |
 | `CommandPaletteSteps` | `seedNamesakeModules`, `seedUniqueModule`, `listCreatedSinceTest`, `teardown` | Modules and Bugs of D3, archived at the end; the activity read of D4 |
 
-"Form is empty" means: title, Module, technique, priority and tags unset and no anchor for the ATC; title and chain empty for the Test. The editors of a new ATC start with the placeholders `01. ` and `- `, which the product writes itself.
+"Form is empty" means: title, Module, technique, priority and tags unset and no anchor for the ATC; title and chain empty, and no prefilled tags, for the Test. The Steps and Assertions editors of a new ATC are not checked: the product itself starts them with the placeholders `01. ` and `- `, so they are never empty, and that text is not part of the signed TC.
 
 ## 4. Test Data Strategy
 
@@ -102,4 +103,5 @@ See `spec.md`. The TCs move to In Automation when Phase 2 opens and reach Automa
 - The suite writes in `kata-bk3318`, which the BK-3318 plan reserves for its own cases. Those cases check only the tree under their own root, so the seeds do not disturb them. That plan gets one line in the same commit.
 - D4 fails if another run of the same member creates ATCs or Tests at the same moment. Staging runs already avoid the nightly window.
 - Each execution leaves 3 archived Modules, 5 archived Bugs and 1 archived Test.
+- In `kata-bk596` and `kata-bk3318` the Project name equals the slug, so the test cannot tell whether a Show Bugs entry shows the name or the slug.
 - The viewer was observed in another workspace during the sprint, not in this one.

@@ -56,5 +56,5 @@ Bodies live in Jira (`bun xray test get <KEY>` for the Gherkin).
 - [ ] 3 TCs automated, one method per `@atc` id, no ATC calling another ATC
 - [ ] Every Examples row is a loop row (10 instances); expected values are literals from the TC
 - [ ] Every absence is asserted after the palette proved it is live
-- [ ] No comments in code, no fixed waits, no retries
+- [ ] No comments in code, no fixed waits, no retries. One approved exception: BK-2847 watches for a search request during 1 second before the choice (plan D8)
 - [ ] Tests, types, lint and `kata:manifest:check` clean on staging

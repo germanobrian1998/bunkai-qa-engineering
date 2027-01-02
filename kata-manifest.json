@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2027-01-02T02:39:39.757Z",
+  "generatedAt": "2027-01-02T02:57:18.537Z",
   "components": {
     "api": [
       {
@@ -399,17 +399,17 @@
           {
             "id": "BK-2847",
             "method": "openCreateForm",
-            "line": 100
+            "line": 118
           },
           {
             "id": "BK-2853",
             "method": "showModuleBugs",
-            "line": 126
+            "line": 144
           },
           {
             "id": "BK-2861",
             "method": "showModuleBugsAsViewer",
-            "line": 142
+            "line": 161
           }
         ]
       },

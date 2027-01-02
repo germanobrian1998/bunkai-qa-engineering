@@ -233,7 +233,7 @@ export default defineConfig({
     {
       name: 'smoke-roles-ui',
       grep: /@smoke/,
-      testMatch: roleMatch(['**/e2e/**/workspace/members/**/*.test.ts', '**/e2e/**/runs/report/**/*.test.ts', '**/e2e/**/test-lifecycle/**/*.test.ts', '**/e2e/modules/**/*.test.ts']),
+      testMatch: roleMatch(['**/e2e/**/workspace/members/**/*.test.ts', '**/e2e/**/runs/report/**/*.test.ts', '**/e2e/**/test-lifecycle/**/*.test.ts', '**/e2e/modules/**/*.test.ts', '**/e2e/command-palette/**/*.test.ts']),
       dependencies: roleDeps(['ui-setup']),
       use: {
         ...devices['Desktop Chrome'],

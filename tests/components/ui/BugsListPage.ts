@@ -28,8 +28,6 @@ export class BugsListPage extends UiBase {
     super(options);
   }
 
-  private readonly rows = () => this.page.getByTestId('bugs-list-rows').getByRole('row');
-
   @step
   async expectStatusFilter(status: 'open' | 'in_progress' | 'resolved' | 'closed'): Promise<void> {
     await expect(this.page.getByTestId(`bugs-list-filter-status-${status}`), `the list is filtered by status ${status}`).toHaveAttribute('aria-pressed', 'true');
@@ -42,7 +40,7 @@ export class BugsListPage extends UiBase {
       await expect(this.page.getByTestId(chip), `${chip} is not active`).toHaveAttribute('aria-pressed', 'false');
     }
     await expect.poll(
-      async () => this.rows().evaluateAll(rows => rows.map(row => row.getAttribute('data-testid'))),
+      async () => this.page.getByTestId('bugs-list-rows').getByRole('row').evaluateAll(rows => rows.map(row => row.getAttribute('data-testid'))),
       { message: 'the list shows exactly the Bugs of the Module' },
     ).toEqual(args.bugIds.map(id => `bugs-list-row-${id}`));
   }

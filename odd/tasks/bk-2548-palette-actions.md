@@ -30,3 +30,4 @@ Automate the 3 signed regression cases of BK-2548 (command palette actions). The
 
 - 2027-01-01: plan approved; the 3 TCs are In Automation.
 - 2027-01-01: T2 done. 10 of 10 instances passed on staging in two consecutive runs; types, lint and manifest are clean; 12 temporary breaks, at least 3 per ATC, each failed as expected and were reverted. Next: T3.
+- 2027-01-01: review of `fbc4ff1` returned 9 fixes, approved by the owner and applied. The search check of BK-2847 now waits 1 second and was seen red with a delayed search. 10 of 10 instances passed on staging in two consecutive runs; types, lint and manifest are clean.

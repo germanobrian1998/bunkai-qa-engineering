@@ -19,7 +19,6 @@ interface SeedArgs {
 export interface ModuleWithBug {
   moduleId: string
   bugId: string
-  projectName: string
   slug: string
 }
 
@@ -43,7 +42,7 @@ export class CommandPaletteSteps extends TestContext {
     const [, body] = await api.structure.createModule({ projectId: arena.project.id, name });
     this.createdModules.push({ api, id: body.module.id });
     const bugId = await this.seedBug({ api, arena, moduleId: body.module.id, title: `Bug of ${name}` });
-    return { moduleId: body.module.id, bugId, projectName: arena.project.slug, slug: arena.project.slug };
+    return { moduleId: body.module.id, bugId, slug: arena.project.slug };
   }
 
   private async seedBugElsewhere(args: SeedArgs & { name: string }): Promise<void> {
