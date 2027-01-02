@@ -187,6 +187,7 @@ export type ListProjectBugsResponse = paths['/api/v1/projects/{id}/bugs']['get']
 /** Bug read model returned by GET /api/v1/bugs/{id} and the assign route */
 export type BugDetail = components['schemas']['BugDetail'];
 export type BugAssignBody = components['schemas']['BugAssignBody'];
+export type BugArchiveResponse = components['schemas']['BugArchiveResponse'];
 
 /** Standalone bug creation (POST /api/v1/bugs, module form) */
 export type CreateBugRequest = paths['/api/v1/bugs']['post']['requestBody']['content']['application/json'];

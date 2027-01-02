@@ -11,10 +11,11 @@
  * - GET /v1/bugs/{id} - One Bug
  * - POST /v1/bugs - File a Bug (Idempotency-Key required)
  * - POST /v1/bugs/{id}/assign - Assign or unassign a Bug
+ * - POST /v1/bugs/{id}/archive - Archive a Bug
  */
 
 import type { APIResponse } from '@playwright/test';
-import type { BugAssignBody, BugDetail, CreateBugRequest, CreateBugResponse, ListModulesResponse, ListProjectBugsResponse } from '@schemas/workspace.types';
+import type { BugArchiveResponse, BugAssignBody, BugDetail, CreateBugRequest, CreateBugResponse, ListModulesResponse, ListProjectBugsResponse } from '@schemas/workspace.types';
 import type { TestContextOptions } from '@TestContext';
 
 import { randomUUID } from 'node:crypto';
@@ -116,5 +117,12 @@ export class BugApi extends ApiBase {
     );
     expect(response.status()).toBe(200);
     return [response, body, sentPayload];
+  }
+
+  @step
+  async archiveBug(bugId: string): Promise<[APIResponse, BugArchiveResponse]> {
+    const [response, body] = await this.apiPOST<BugArchiveResponse, Record<string, never>>(`/v1/bugs/${bugId}/archive`, {});
+    expect(response.status()).toBe(200);
+    return [response, body];
   }
 }
