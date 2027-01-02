@@ -1,4 +1,4 @@
-import type { ArchivedItemRow, ConflictRow, InvalidDetailRow, JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RecordDetailsRow, ReplayRow, ReportWindow, RunRecipe, StepMark } from '@data/types';
+import type { ArchivedItemRow, ConflictRow, InvalidDetailRow, JunitRoundTripRow, JunitTextRow, JunitVerdictRow, RecordDetailsRow, ReplayRow, ReportWindow, RunRecipe, StepMark, TakenNameRow } from '@data/types';
 import type { CiDetailsRead } from '@schemas/runs.types';
 
 export const RUN_REPORT_PAGE_SIZE = 50;
@@ -391,4 +391,12 @@ export const ARCHIVED_ITEM_ROWS: ArchivedItemRow[] = [
     counts: { modules: 1, user_stories: 1, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 },
     copied: { modules: ['Checkout (copy)'], stories: ['Guest checkout'], criteria: [], atcs: [{ title: 'Pay with a card', criteria: [] }] },
   },
+];
+
+export const TAKEN_NAME_ROWS: TakenNameRow[] = [
+  { label: 'the exact name', holder: 'active', newName: 'Billing (copy)' },
+  { label: 'the name in upper case', holder: 'active', newName: 'BILLING (COPY)' },
+  { label: 'the name of the source', holder: 'active', newName: 'Billing' },
+  { label: 'the name inside HTML tags', holder: 'active', newName: '<b>Billing (copy)</b>' },
+  { label: 'the exact name', holder: 'archived', newName: 'Billing (copy)' },
 ];
