@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2027-01-02T01:04:21.172Z",
+  "generatedAt": "2027-01-02T01:13:03.503Z",
   "components": {
     "api": [
       {
@@ -427,6 +427,18 @@
         ]
       },
       {
+        "name": "ProjectExplorerPage",
+        "file": "ProjectExplorerPage.ts",
+        "relativePath": "tests/components/ui/ProjectExplorerPage.ts",
+        "atcs": [
+          {
+            "id": "BK-3687",
+            "method": "duplicateFromMenu",
+            "line": 51
+          }
+        ]
+      },
+      {
         "name": "RunDetailPage",
         "file": "RunDetailPage.ts",
         "relativePath": "tests/components/ui/RunDetailPage.ts",
@@ -631,10 +643,10 @@
     }
   ],
   "summary": {
-    "totalComponents": 24,
-    "totalATCs": 71,
+    "totalComponents": 25,
+    "totalATCs": 72,
     "apiComponents": 14,
-    "uiComponents": 10,
+    "uiComponents": 11,
     "stepsModules": 7
   }
 }

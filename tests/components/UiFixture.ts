@@ -21,6 +21,7 @@ import { AtcDetailPage } from '@ui/AtcDetailPage';
 import { LoginPage } from '@ui/LoginPage';
 import { MembersPage } from '@ui/MembersPage';
 import { PlanFiguresPage } from '@ui/PlanFiguresPage';
+import { ProjectExplorerPage } from '@ui/ProjectExplorerPage';
 import { RunDetailPage } from '@ui/RunDetailPage';
 import { RunsReportPage } from '@ui/RunsReportPage';
 import { TestDetailPage } from '@ui/TestDetailPage';
@@ -56,6 +57,8 @@ export class UiFixture extends UiBase {
 
   readonly atcDetail: AtcDetailPage;
 
+  readonly explorer: ProjectExplorerPage;
+
   constructor(options: TestContextOptions) {
     super(options);
 
@@ -70,5 +73,6 @@ export class UiFixture extends UiBase {
     this.runDetail = new RunDetailPage(options);
     this.traceability = new TraceabilityPage(options);
     this.atcDetail = new AtcDetailPage(options);
+    this.explorer = new ProjectExplorerPage(options);
   }
 }
