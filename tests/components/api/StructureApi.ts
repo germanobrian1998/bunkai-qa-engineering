@@ -12,6 +12,7 @@ import type {
   ListEnvironmentsResponse,
   StoryTraceabilityPayload,
 } from '@schemas/tests.types';
+import type { ErrorEnvelope } from '@schemas/workspace.types';
 import type { TestContextOptions } from '@TestContext';
 
 import { randomUUID } from 'node:crypto';
@@ -43,10 +44,18 @@ export class StructureApi extends ApiBase {
   }
 
   @step
-  async createUserStory(args: { moduleId: string, title: string, externalId?: string }): Promise<[APIResponse, CreateUserStoryResponse]> {
+  async archiveModuleOnce(moduleId: string): Promise<APIResponse> {
+    const [response, body] = await this.apiDELETE<Partial<ErrorEnvelope>>(`/v1/modules/${moduleId}`);
+    const alreadyArchived = response.status() === 409 && JSON.stringify(body.error?.details) === JSON.stringify({ reason: 'already_archived' });
+    expect(alreadyArchived || response.status() === 200, `Module ${moduleId} is archived, now or before (status ${response.status()})`).toBe(true);
+    return response;
+  }
+
+  @step
+  async createUserStory(args: { moduleId: string, title: string, description?: string, externalId?: string }): Promise<[APIResponse, CreateUserStoryResponse]> {
     const [response, body] = await this.apiPOST<CreateUserStoryResponse, CreateUserStoryBody>(
       `/v1/modules/${args.moduleId}/user-stories`,
-      { title: args.title, external_id: args.externalId },
+      { title: args.title, description: args.description, external_id: args.externalId },
       { headers: { 'Idempotency-Key': randomUUID() } },
     );
     expect(response.status()).toBe(201);
@@ -79,11 +88,11 @@ export class StructureApi extends ApiBase {
 
   @step
   async createAcceptanceCriterion(
-    args: { userStoryId: string, title: string },
+    args: { userStoryId: string, title: string, description?: string },
   ): Promise<[APIResponse, CreateAcceptanceCriterionResponse]> {
     const [response, body] = await this.apiPOST<CreateAcceptanceCriterionResponse, CreateAcceptanceCriterionBody>(
       `/v1/user-stories/${args.userStoryId}/acceptance-criteria`,
-      { title: args.title },
+      { title: args.title, description: args.description },
     );
     expect(response.status()).toBe(201);
     return [response, body];

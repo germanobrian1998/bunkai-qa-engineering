@@ -53,6 +53,7 @@ export class ModulesApi extends ApiBase {
     const [response, body, sent] = await this.sendDuplicate<DuplicateModuleResponse>({ moduleId: args.moduleId });
 
     expect(response.status()).toBe(201);
+    expect(body.counts.atcs_skipped, 'an archived item is not a skipped ATC').toBe(0);
     expect(body.counts, 'only active items are counted and none is skipped').toEqual(args.counts);
     return [response, body, sent];
   }
@@ -62,7 +63,8 @@ export class ModulesApi extends ApiBase {
     const [response, body, sent] = await this.sendDuplicate<DuplicateModuleResponse>({ moduleId: args.moduleId });
 
     expect(response.status()).toBe(201);
-    expect(body.counts, 'the Story above is not copied').toEqual(args.counts);
+    expect(body.counts, 'the Story above is not copied and the ATC is not skipped').toMatchObject({ user_stories: 0, acceptance_criteria: 0, atcs_skipped: 0 });
+    expect(body.counts).toEqual(args.counts);
     return [response, body, sent];
   }
 
@@ -71,7 +73,8 @@ export class ModulesApi extends ApiBase {
     const [response, body, sent] = await this.sendDuplicate<DuplicateModuleResponse>({ moduleId: args.moduleId });
 
     expect(response.status()).toBe(201);
-    expect(body.counts, 'the ATC that cannot keep its Story is counted as skipped').toEqual(args.counts);
+    expect(body.counts.atcs_skipped, 'the ATC that cannot keep its Story is counted as skipped').toBeGreaterThan(0);
+    expect(body.counts).toEqual(args.counts);
     return [response, body, sent];
   }
 }

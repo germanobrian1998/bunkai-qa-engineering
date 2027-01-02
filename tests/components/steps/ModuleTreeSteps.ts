@@ -4,7 +4,7 @@ import type { AtcDetail } from '@schemas/modules.types';
 import type { ActivityItem } from '@schemas/workspace.types';
 import type { TestSeedSteps } from '@steps/TestSeedSteps';
 
-import { MODULE_DUPLICATE_SEEDS } from '@data/constants';
+import { DESCRIBED_STORY, MODULE_DUPLICATE_SEEDS } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { expect } from '@playwright/test';
 import { TestContext } from '@TestContext';
@@ -17,10 +17,13 @@ interface CreatedModule {
 interface WatchedSource {
   api: ApiFixture
   workspaceId: string
+  projectId: string
   sourceId: string
+  parentId: string | null
   callerId: string
   lastEntryId: string
   knownModuleIds: Set<string>
+  copyId: string | null
 }
 
 interface SeedArgs {
@@ -55,13 +58,47 @@ export class ModuleTreeSteps extends TestContext {
     expect(treeResponse.status(), 'copies baseline: module tree').toBe(200);
     const knownModuleIds = new Set(tree.modules.map(module => module.id));
     const lastEntryId = activity.items[0]?.id;
-    if (!knownModuleIds.has(sourceId) || lastEntryId === undefined) {
+    const seeded = tree.modules.find(module => module.id === sourceId);
+    if (!seeded || lastEntryId === undefined) {
       throw new Error(`fixture broken: no baseline for the copies of Module ${sourceId}`);
     }
-    this.watched.push({ api, workspaceId, sourceId, callerId: me.user.id, lastEntryId, knownModuleIds });
+    this.watched.push({ api, workspaceId, projectId, sourceId, parentId: seeded.parent_module_id, callerId: me.user.id, lastEntryId, knownModuleIds, copyId: null });
   }
 
-  private async findNewCopies(source: WatchedSource): Promise<CreatedModule[]> {
+  adoptCopy(args: { sourceId: string, copyId: string }): void {
+    const source = this.watched.find(item => item.sourceId === args.sourceId && item.copyId === null);
+    if (!source || source.knownModuleIds.has(args.copyId)) {
+      throw new Error(`Module ${args.copyId} is not a new copy of a watched Module`);
+    }
+    source.copyId = args.copyId;
+  }
+
+  private async archiveCopies(source: WatchedSource): Promise<string[]> {
+    const { api, copyId } = source;
+    if (copyId !== null) {
+      await api.structure.archiveModuleOnce(copyId);
+      return [copyId];
+    }
+    const foundIds = await this.findNewCopies(source);
+    for (const id of foundIds) {
+      await api.structure.archiveModule(id);
+    }
+    return foundIds;
+  }
+
+  private async reportUnknownSiblings(args: { source: WatchedSource, archivedIds: string[] }): Promise<void> {
+    const { source, archivedIds } = args;
+    const [response, tree] = await source.api.bug.listModules(source.projectId);
+    expect(response.status(), 'siblings check: module tree').toBe(200);
+    const unknown = tree.modules
+      .filter(module => module.parent_module_id === source.parentId)
+      .filter(module => !source.knownModuleIds.has(module.id) && !archivedIds.includes(module.id));
+    if (unknown.length > 0) {
+      console.warn(`Not archived: new Modules next to ${source.sourceId} that this run did not record: ${unknown.map(module => `${module.name} (${module.id})`).join(', ')}`);
+    }
+  }
+
+  private async findNewCopies(source: WatchedSource): Promise<string[]> {
     const { api, workspaceId, sourceId, callerId, lastEntryId, knownModuleIds } = source;
     const items = await api.activity.listActivityBackTo({
       workspaceId,
@@ -72,7 +109,7 @@ export class ModuleTreeSteps extends TestContext {
       .slice(0, items.findIndex(item => item.id === lastEntryId))
       .filter(item => item.action === 'module.duplicated')
       .filter(item => item.payload.source_module_id === sourceId && item.actor.user_id === callerId)
-      .flatMap(item => (item.item.entity_id === null || knownModuleIds.has(item.item.entity_id) ? [] : [{ api, id: item.item.entity_id }]));
+      .flatMap(item => (item.item.entity_id === null || knownModuleIds.has(item.item.entity_id) ? [] : [item.item.entity_id]));
   }
 
   async readActivitySinceSeed(args: { api: ApiFixture, tree: SeededModuleTree }): Promise<ActivityItem[]> {
@@ -97,12 +134,12 @@ export class ModuleTreeSteps extends TestContext {
     return body.module.id;
   }
 
-  private async addStory(args: { api: ApiFixture, moduleId: string, title: string, criteria: string[], externalId?: string }): Promise<{ id: string, criterionIds: string[] }> {
-    const { api, moduleId, title, criteria, externalId } = args;
-    const [, story] = await api.structure.createUserStory({ moduleId, title, externalId });
+  private async addStory(args: { api: ApiFixture, moduleId: string, title: string, description?: string, criteria: { title: string, description?: string }[], externalId?: string }): Promise<{ id: string, criterionIds: string[] }> {
+    const { api, moduleId, title, description, criteria, externalId } = args;
+    const [, story] = await api.structure.createUserStory({ moduleId, title, description, externalId });
     const criterionIds: string[] = [];
     for (const criterion of criteria) {
-      const [, body] = await api.structure.createAcceptanceCriterion({ userStoryId: story.user_story.id, title: criterion });
+      const [, body] = await api.structure.createAcceptanceCriterion({ userStoryId: story.user_story.id, ...criterion });
       criterionIds.push(body.acceptance_criterion.id);
     }
     return { id: story.user_story.id, criterionIds };
@@ -140,7 +177,7 @@ export class ModuleTreeSteps extends TestContext {
     const source = { name, parentId: store.id, description: 'From cart to payment' };
     const id = await this.createChild({ api, arena, ...source });
     await this.createChild({ api, arena, parentId: id, name: 'Payment' });
-    const story = await this.addStory({ api, moduleId: id, title: 'Guest checkout', criteria: ['The cart is kept', 'The total is shown'], externalId });
+    const story = await this.addStory({ api, moduleId: id, title: 'Guest checkout', criteria: [{ title: 'The cart is kept' }, { title: 'The total is shown' }], externalId });
     const atc = { api, moduleId: id, storyId: story.id };
     const atcIds = [
       await this.addAtc({ ...atc, criterionIds: story.criterionIds, title: `Pay with a card ${store.searchToken}` }),
@@ -154,7 +191,7 @@ export class ModuleTreeSteps extends TestContext {
     const tree = await this.seedCheckoutTree({ api, arena, externalId: DataFactory.createJiraKey() });
     const shippingId = await this.createChild({ api, arena, parentId: tree.source.id, name: 'Shipping', description: 'Address and carrier' });
     await this.createChild({ api, arena, parentId: shippingId, name: 'Carriers' });
-    await this.addStory({ api, moduleId: tree.source.id, title: 'Member checkout', criteria: ['The saved address is offered'] });
+    await this.addStory({ api, moduleId: tree.source.id, title: DESCRIBED_STORY.title, description: DESCRIBED_STORY.description, criteria: [DESCRIBED_STORY.criterion] });
     for (const name of ['Returns', 'Invoices']) {
       await this.createChild({ api, arena, parentId: tree.storeId, name });
     }
@@ -199,7 +236,7 @@ export class ModuleTreeSteps extends TestContext {
     const moduleId = archived === 'sub-module'
       ? await this.createChild({ api, arena, parentId: tree.source.id, name: 'Archived sub-module' })
       : tree.source.id;
-    const story = await this.addStory({ api, moduleId, title: 'Archived Story', criteria: ['Archived AC'] });
+    const story = await this.addStory({ api, moduleId, title: 'Archived Story', criteria: [{ title: 'Archived AC' }] });
     await this.addAtc({ api, moduleId, storyId: story.id, criterionIds: story.criterionIds, title });
     await (archived === 'sub-module' ? api.structure.archiveModule(moduleId) : api.structure.archiveUserStory(story.id));
     return tree;
@@ -210,7 +247,7 @@ export class ModuleTreeSteps extends TestContext {
     const store = await this.createStore({ api, arena });
     const source = { name: 'Checkout', parentId: store.id, description: 'From cart to payment' };
     const id = await this.createChild({ api, arena, ...source });
-    const criteria = archived === 'bound criterion' ? ['The cart is kept', 'Archived AC'] : ['Archived AC'];
+    const criteria = archived === 'bound criterion' ? [{ title: 'The cart is kept' }, { title: 'Archived AC' }] : [{ title: 'Archived AC' }];
     const story = await this.addStory({ api, moduleId: id, title: 'Guest checkout', criteria });
     const atcId = await this.addAtc({ api, moduleId: id, storyId: story.id, criterionIds: story.criterionIds, title: `Pay with a card ${store.searchToken}` });
     await api.structure.archiveAcceptanceCriterion(story.criterionIds.at(-1)!);
@@ -220,7 +257,7 @@ export class ModuleTreeSteps extends TestContext {
   async seedAtcUnderStoryAbove(args: SeedArgs & { levels: 1 | 2 }): Promise<SeededModuleTree> {
     const { api, arena, levels } = args;
     const store = await this.createStore({ api, arena });
-    const story = await this.addStory({ api, moduleId: store.id, title: 'Store checkout', criteria: ['The cart is kept', 'The total is shown'] });
+    const story = await this.addStory({ api, moduleId: store.id, title: 'Store checkout', criteria: [{ title: 'The cart is kept' }, { title: 'The total is shown' }] });
     const parentId = levels === 1 ? store.id : await this.createChild({ api, arena, parentId: store.id, name: 'Sales' });
     const source = { name: 'Checkout', parentId, description: 'From cart to payment' };
     const id = await this.createChild({ api, arena, ...source });
@@ -332,28 +369,38 @@ export class ModuleTreeSteps extends TestContext {
 
   async teardown(): Promise<void> {
     const errors: unknown[] = [];
-    const failedIds: string[] = [];
-    const copies: CreatedModule[] = [];
-    for (const source of this.watched.splice(0)) {
+    const failures: string[] = [];
+    const watched = this.watched.splice(0);
+    const archivedIds: string[] = [];
+    for (const source of watched) {
       try {
-        copies.push(...await this.findNewCopies(source));
+        archivedIds.push(...await this.archiveCopies(source));
       }
       catch (error) {
-        failedIds.push(`copies of ${source.sourceId}`);
+        failures.push(`could not archive the copies of Module ${source.sourceId}`);
         errors.push(error);
       }
     }
-    for (const module of [...copies, ...this.created.splice(0)]) {
+    for (const source of watched) {
+      try {
+        await this.reportUnknownSiblings({ source, archivedIds });
+      }
+      catch (error) {
+        failures.push(`could not check the Modules next to ${source.sourceId}`);
+        errors.push(error);
+      }
+    }
+    for (const module of this.created.splice(0)) {
       try {
         await module.api.structure.archiveModule(module.id);
       }
       catch (error) {
-        failedIds.push(module.id);
+        failures.push(`could not archive Module ${module.id}`);
         errors.push(error);
       }
     }
     if (errors.length > 0) {
-      throw new AggregateError(errors, `teardown failed: could not archive Module ids [${failedIds.join(', ')}]`);
+      throw new AggregateError(errors, `teardown failed: ${failures.join('; ')}`);
     }
   }
 }

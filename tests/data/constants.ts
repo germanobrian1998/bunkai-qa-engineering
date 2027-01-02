@@ -353,6 +353,12 @@ export const MODULE_DUPLICATE_SEEDS = {
 
 const CHECKOUT_CRITERIA = ['The cart is kept', 'The total is shown'];
 
+export const DESCRIBED_STORY = {
+  title: 'Member checkout',
+  description: 'For buyers with an account',
+  criterion: { title: 'The saved address is offered', description: 'The default address comes first' },
+} as const;
+
 export const LIGHT_TREE_COUNTS = { modules: 2, user_stories: 1, acceptance_criteria: 2, atcs: 2, atcs_skipped: 0 };
 export const FULL_TREE_COUNTS = { modules: 4, user_stories: 2, acceptance_criteria: 3, atcs: 2, atcs_skipped: 0 };
 export const STORY_ABOVE_COUNTS = { modules: 1, user_stories: 0, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 };

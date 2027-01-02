@@ -1,8 +1,9 @@
 import type { ApiFixture } from '@ApiFixture';
+import type { ModuleSnapshot } from '@data/types';
 import type { ActivityItemModuleDuplicated } from '@schemas/modules.types';
 import type { TestLifecycleSession } from '@steps/TestLifecycleSteps';
 
-import { ARCHIVED_ITEM_ROWS, FULL_TREE_COUNTS, LEFT_OUT_COUNTS, LIGHT_TREE_COUNTS, MODULE_DUPLICATE_PROJECT, MODULE_DUPLICATE_SEEDS, STORY_ABOVE_COUNTS } from '@data/constants';
+import { ARCHIVED_ITEM_ROWS, DESCRIBED_STORY, FULL_TREE_COUNTS, LEFT_OUT_COUNTS, LIGHT_TREE_COUNTS, MODULE_DUPLICATE_PROJECT, MODULE_DUPLICATE_SEEDS, STORY_ABOVE_COUNTS } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { ModuleTreeSteps } from '@steps/ModuleTreeSteps';
 import { RunFixtureSteps } from '@steps/RunFixtureSteps';
@@ -52,6 +53,11 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
     }
   });
 
+  const readDescriptions = ({ stories, criteria }: ModuleSnapshot) => ({
+    stories: stories.filter(story => story.description).map(story => [story.title, story.description]),
+    criteria: criteria.filter(criterion => criterion.description).map(criterion => [criterion.title, criterion.description]),
+  });
+
   const readDuplicateEntries = async (sourceId: string): Promise<ActivityItemModuleDuplicated[]> => {
     const [response, page] = await member.api.activity.listActivity(member.arena.workspaceId);
     expect(response.status()).toBe(200);
@@ -68,6 +74,8 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
       const sourceBefore = trees.scopeTo({ snapshot: await trees.snapshot(scope), moduleId: tree.source.id });
       expect(sourceBefore.atcs[0], 'precondition: the source ATC was edited and has a passed run').toMatchObject({ id: tree.atcIds[0], version: 2, status: 'pass' });
       expect(sourceBefore.stories[0], 'precondition: the source Story is ready and has a Jira key').toMatchObject({ id: tree.storyId, status: 'ready_to_test', external_id: expect.any(String) });
+      const described = { stories: [[DESCRIBED_STORY.title, DESCRIBED_STORY.description]], criteria: [[DESCRIBED_STORY.criterion.title, DESCRIBED_STORY.criterion.description]] };
+      expect(readDescriptions(sourceBefore), 'precondition: one source Story and its AC have a description').toEqual(described);
 
       const [, body] = await memberToken.modules.duplicateModuleSuccessfully({
         source: tree.source,
@@ -87,6 +95,7 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
         ...trees.outline({ snapshot: sourceBefore, moduleId: tree.source.id }),
         name: 'Checkout (copy)',
       });
+      expect(readDescriptions(copy), 'the descriptions are copied').toEqual(described);
       for (const story of copy.stories) {
         expect(story).toMatchObject({ status: 'draft', external_id: null, external_url: null });
       }
@@ -191,6 +200,7 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
         await trees.watchCopies({ api, workspaceId: arena.workspaceId, projectId: seeded.projectId, sourceId: seeded.id });
 
         const [, body] = await memberToken.modules.duplicateLeavingOutAtc({ moduleId: seeded.id, counts: LEFT_OUT_COUNTS });
+        trees.adoptCopy({ sourceId: seeded.id, copyId: body.module.id });
 
         const copy = await trees.snapshot({ ...source, rootId: body.module.id });
         expect(copy.atcs.map(atc => atc.title), 'the copy holds only the other ATC').toEqual([kept]);
