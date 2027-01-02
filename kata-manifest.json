@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2027-01-02T00:53:24.306Z",
+  "generatedAt": "2027-01-02T01:04:21.172Z",
   "components": {
     "api": [
       {
@@ -94,22 +94,47 @@
           {
             "id": "BK-3624",
             "method": "duplicateModuleSuccessfully",
-            "line": 33
+            "line": 36
           },
           {
             "id": "BK-3634",
             "method": "duplicateWithoutArchived",
-            "line": 51
+            "line": 54
           },
           {
             "id": "BK-3638",
             "method": "duplicateKeepingStoryAbove",
-            "line": 61
+            "line": 64
           },
           {
             "id": "BK-3639",
             "method": "duplicateLeavingOutAtc",
-            "line": 71
+            "line": 74
+          },
+          {
+            "id": "BK-3650",
+            "method": "refuseTakenName",
+            "line": 84
+          },
+          {
+            "id": "BK-3659",
+            "method": "hideModuleFromNonMember",
+            "line": 114
+          },
+          {
+            "id": "BK-3661",
+            "method": "refuseDuplicateToCaller",
+            "line": 101
+          },
+          {
+            "id": "BK-3671",
+            "method": "replayDuplicateUnderSameKey",
+            "line": 128
+          },
+          {
+            "id": "BK-3672",
+            "method": "refuseKeyWithOtherPayload",
+            "line": 137
           }
         ]
       },
@@ -607,7 +632,7 @@
   ],
   "summary": {
     "totalComponents": 24,
-    "totalATCs": 66,
+    "totalATCs": 71,
     "apiComponents": 14,
     "uiComponents": 10,
     "stepsModules": 7
