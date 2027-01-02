@@ -11,10 +11,11 @@ async duplicateFromMenu(args: {
   workspaceId: string
   moduleId: string
   expectedName: string
+  toast: string
 }): Promise<string>
 ```
 
-Fixed: `ctx-duplicate` enabled; the name field holds `expectedName` and has the focus; the POST answers 201; the dialog closes; the toast is exactly `Created "<expectedName>" with 1 sub-module, 1 user story, 2 acceptance criteria and 2 ATCs.`; the row of the new id has `aria-current="true"`. Returns the new id.
+Fixed: `ctx-duplicate` enabled; the name field holds `expectedName` and has the focus; the POST answers 201; the dialog closes; the toast is exactly `toast`, which the test passes as `Created "<expectedName>" with 1 sub-module, 1 user story, 2 acceptance criteria and 2 ATCs.`; the row of the new id has `aria-current="true"`. Returns the new id.
 
 ## Rows (5)
 
@@ -26,4 +27,4 @@ Fixed: `ctx-duplicate` enabled; the name field holds `expectedName` and has the 
 
 ## Test level
 
-After a reload the copy, its sub-module and its Story are listed, and the API returns the same Module.
+After a reload the copy and its sub-module are listed with their names, its Story is listed, and the API returns the same Module.
