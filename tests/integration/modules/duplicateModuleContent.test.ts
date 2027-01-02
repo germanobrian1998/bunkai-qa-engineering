@@ -2,7 +2,7 @@ import type { ApiFixture } from '@ApiFixture';
 import type { ActivityItemModuleDuplicated } from '@schemas/modules.types';
 import type { TestLifecycleSession } from '@steps/TestLifecycleSteps';
 
-import { ARCHIVED_ITEM_ROWS, FULL_TREE_COUNTS, LIGHT_TREE_COUNTS, MODULE_DUPLICATE_SEEDS } from '@data/constants';
+import { ARCHIVED_ITEM_ROWS, FULL_TREE_COUNTS, LEFT_OUT_COUNTS, LIGHT_TREE_COUNTS, MODULE_DUPLICATE_PROJECT, MODULE_DUPLICATE_SEEDS, STORY_ABOVE_COUNTS } from '@data/constants';
 import { DataFactory } from '@DataFactory';
 import { ModuleTreeSteps } from '@steps/ModuleTreeSteps';
 import { RunFixtureSteps } from '@steps/RunFixtureSteps';
@@ -27,7 +27,7 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
     fixtureSteps = new RunFixtureSteps({ playwright });
     seeds = new TestSeedSteps();
     trees = new ModuleTreeSteps();
-    member = await steps.openMemberArena();
+    member = await steps.openMemberArena({ projectName: MODULE_DUPLICATE_PROJECT });
     const { workspaceId } = member.arena;
     admin = await steps.openScopedSession({ role: 'admin', workspaceId });
     owner = await steps.openScopedSession({ role: 'owner', workspaceId });
@@ -64,7 +64,7 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
     async () => {
       const { api, arena } = member;
       const tree = await trees.seedFullTree({ api, arena, seeds });
-      const scope = { api, projectId: tree.projectId, rootId: tree.storeId, atcQuery: tree.token };
+      const scope = { api, projectId: tree.projectId, rootId: tree.storeId, atcQuery: tree.searchToken };
       const sourceBefore = trees.scopeTo({ snapshot: await trees.snapshot(scope), moduleId: tree.source.id });
       expect(sourceBefore.atcs[0], 'precondition: the source ATC was edited and has a passed run').toMatchObject({ id: tree.atcIds[0], version: 2, status: 'pass' });
       expect(sourceBefore.stories[0], 'precondition: the source Story is ready and has a Jira key').toMatchObject({ id: tree.storyId, status: 'ready_to_test', external_id: expect.any(String) });
@@ -78,9 +78,10 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
       const copy = trees.scopeTo({ snapshot: after, moduleId: body.module.id });
       const siblings = after.modules
         .filter(module => module.parent_module_id === tree.storeId)
-        .sort((a, b) => a.position - b.position)
-        .map(module => module.name);
-      expect(siblings, 'the copy is the last sibling').toEqual(['Checkout', 'Returns', 'Invoices', 'Checkout (copy)']);
+        .sort((a, b) => a.position - b.position);
+      expect(siblings.map(module => module.name), 'the copy is the last sibling').toEqual(['Checkout', 'Returns', 'Invoices', 'Checkout (copy)']);
+      const [copyPosition] = siblings.filter(module => module.id === body.module.id).map(module => module.position);
+      expect(copyPosition, 'after every other sibling').toBeGreaterThan(Math.max(...siblings.filter(module => module.id !== body.module.id).map(module => module.position)));
       expect(trees.scopeTo({ snapshot: after, moduleId: tree.source.id }), 'the source is unchanged').toEqual(sourceBefore);
       expect(trees.outline({ snapshot: copy, moduleId: body.module.id }), 'the copy has the same content in the same places').toEqual({
         ...trees.outline({ snapshot: sourceBefore, moduleId: tree.source.id }),
@@ -113,7 +114,7 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
 
   for (const { caller, pick } of writers) {
     test(
-      `BK-3624: should create a clean copy of the whole active tree when ${caller} duplicates a nested Module`,
+      `BK-3624: should copy a nested Module, count its items and log one entry when the caller is ${caller}`,
       { tag: ['@critical', '@regression'] },
       async () => {
         const tree = await trees.seedCheckoutTree(member);
@@ -139,8 +140,8 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
 
         const [, body] = await memberToken.modules.duplicateWithoutArchived({ moduleId: tree.source.id, counts });
 
-        const copy = await trees.snapshot({ api, projectId: tree.projectId, rootId: body.module.id, atcQuery: tree.token });
-        expect(trees.contents({ snapshot: copy, token: tree.token }), 'the copy holds only the active items').toEqual(copied);
+        const copy = await trees.snapshot({ api, projectId: tree.projectId, rootId: body.module.id, atcQuery: tree.searchToken });
+        expect(trees.contents({ snapshot: copy, searchToken: tree.searchToken }), 'the copy holds only the active items').toEqual(copied);
       },
     );
   }
@@ -159,9 +160,9 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
         const tree = await trees.seedAtcUnderStoryAbove({ ...member, levels });
         const [, before] = await api.atcs.readAtc(tree.atcIds[0]);
 
-        const [, body] = await memberToken.modules.duplicateKeepingStoryAbove({ moduleId: tree.source.id });
+        const [, body] = await memberToken.modules.duplicateKeepingStoryAbove({ moduleId: tree.source.id, counts: STORY_ABOVE_COUNTS });
 
-        const copy = await trees.snapshot({ api, projectId: tree.projectId, rootId: body.module.id, atcQuery: tree.token });
+        const copy = await trees.snapshot({ api, projectId: tree.projectId, rootId: body.module.id, atcQuery: tree.searchToken });
         expect(copy.atcs).toHaveLength(1);
         expect(copy.atcs[0].id).not.toBe(tree.atcIds[0]);
         expect(copy.atcs[0].user_story_id, 'the copied ATC keeps the original Story').toBe(tree.storyId);
@@ -187,9 +188,9 @@ test.describe('BK-3318: Duplicate the content of a Module', () => {
         const source = { api, projectId: seeded.projectId, rootId: seeded.id, atcQuery: MODULE_DUPLICATE_SEEDS.atcQuery };
         const before = await trees.snapshot(source);
         expect(before.atcs.map(atc => atc.title).sort(), 'fixture broken: the seeded ATCs are not in place').toEqual([kept, leftOut].sort());
+        await trees.watchCopies({ api, workspaceId: arena.workspaceId, projectId: seeded.projectId, sourceId: seeded.id });
 
-        const [, body] = await memberToken.modules.duplicateLeavingOutAtc({ moduleId: seeded.id });
-        trees.adopt({ api, id: body.module.id });
+        const [, body] = await memberToken.modules.duplicateLeavingOutAtc({ moduleId: seeded.id, counts: LEFT_OUT_COUNTS });
 
         const copy = await trees.snapshot({ ...source, rootId: body.module.id });
         expect(copy.atcs.map(atc => atc.title), 'the copy holds only the other ATC').toEqual([kept]);

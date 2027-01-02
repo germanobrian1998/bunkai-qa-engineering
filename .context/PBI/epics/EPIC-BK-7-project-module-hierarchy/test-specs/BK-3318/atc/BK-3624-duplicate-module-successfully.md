@@ -7,7 +7,7 @@
 ```typescript
 @atc('BK-3624')
 async duplicateModuleSuccessfully(args: {
-  source: SeededModule
+  source: SeededModuleTree['source']
   expected: { name: string, counts: ModuleDuplicateCounts }
 }): Promise<[APIResponse, DuplicateModuleResponse]>
 ```
@@ -25,11 +25,11 @@ Full tree: "Checkout" in "Store" with two later siblings; 2 sub-modules, one wit
 
 ## Test level, row 1
 
-- The copy has the highest position under "Store".
-- Names, order and nesting of Modules, Stories and ACs equal the source; no id is shared.
-- The copied Story is `draft` with `external_id` and `external_url` null.
+- The copy has a position above every sibling.
+- Names, positions, order and nesting of Modules, Stories and ACs equal the source; no id is shared.
+- The copied Story is `draft` with `external_id` and `external_url` null. No product route writes `external_url`, so that half cannot fail today.
 - Each copied ATC equals its source in title, layer, technique, priority, tags, steps and assertions. It is bound to the copied Story and ACs, with version 1 and status `unrun`.
 - The source snapshot is equal before and after.
 - One `module.duplicated` entry names the copy and "Checkout"; no entry has the id of a copied item.
 
-Rows 2 to 6: counts and the activity entry.
+Rows 2 to 6: counts and the activity entry. Their titles claim only that.

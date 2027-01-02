@@ -58,20 +58,20 @@ export class ModulesApi extends ApiBase {
   }
 
   @atc('BK-3638')
-  async duplicateKeepingStoryAbove(args: { moduleId: string }): Promise<Duplicated> {
+  async duplicateKeepingStoryAbove(args: { moduleId: string, counts: ModuleDuplicateCounts }): Promise<Duplicated> {
     const [response, body, sent] = await this.sendDuplicate<DuplicateModuleResponse>({ moduleId: args.moduleId });
 
     expect(response.status()).toBe(201);
-    expect(body.counts, 'the Story above is not copied').toEqual({ modules: 1, user_stories: 0, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 });
+    expect(body.counts, 'the Story above is not copied').toEqual(args.counts);
     return [response, body, sent];
   }
 
   @atc('BK-3639')
-  async duplicateLeavingOutAtc(args: { moduleId: string }): Promise<Duplicated> {
+  async duplicateLeavingOutAtc(args: { moduleId: string, counts: ModuleDuplicateCounts }): Promise<Duplicated> {
     const [response, body, sent] = await this.sendDuplicate<DuplicateModuleResponse>({ moduleId: args.moduleId });
 
     expect(response.status()).toBe(201);
-    expect(body.counts, 'the ATC that cannot keep its Story is counted as skipped').toEqual({ modules: 1, user_stories: 1, acceptance_criteria: 1, atcs: 1, atcs_skipped: 1 });
+    expect(body.counts, 'the ATC that cannot keep its Story is counted as skipped').toEqual(args.counts);
     return [response, body, sent];
   }
 }

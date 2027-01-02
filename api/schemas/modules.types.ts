@@ -5,7 +5,6 @@ type ModuleTree = paths['/api/v1/projects/{id}/modules']['get']['responses']['20
 
 export type DuplicateModuleBody = components['schemas']['ModuleDuplicateBody'];
 export type DuplicateModuleResponse = DuplicatePath['responses']['201']['content']['application/json'];
-export type DuplicatedModule = components['schemas']['DuplicatedModule'];
 export type ModuleDuplicateCounts = components['schemas']['ModuleDuplicateCounts'];
 
 export type ModuleNode = ModuleTree['modules'][number];

@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2027-01-01T23:18:30.891Z",
+  "generatedAt": "2027-01-02T00:53:02.030Z",
   "components": {
     "api": [
       {
@@ -538,14 +538,15 @@
       "relativePath": "tests/components/steps/ModuleTreeSteps.ts",
       "methods": [
         "createChild",
-        "createStore",
         "findSeededModule",
+        "readActivitySinceSeed",
         "seedAtcUnderStoryAbove",
         "seedCheckoutTree",
         "seedFullTree",
         "seedWithArchived",
         "snapshot",
-        "teardown"
+        "teardown",
+        "watchCopies"
       ]
     },
     {

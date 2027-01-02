@@ -54,13 +54,13 @@ export class StructureApi extends ApiBase {
   }
 
   @step
-  async markStoryReady(storyId: string): Promise<[APIResponse, UpdateUserStoryResponse]> {
-    const [response, body] = await this.apiPATCH<UpdateUserStoryResponse, UpdateUserStoryBody>(
+  async markStoryReady(storyId: string): Promise<[APIResponse, UpdateUserStoryResponse, UpdateUserStoryBody]> {
+    const [response, body, sent] = await this.apiPATCH<UpdateUserStoryResponse, UpdateUserStoryBody>(
       `/v1/user-stories/${storyId}`,
       { status: 'ready_to_test' },
     );
     expect(response.status()).toBe(200);
-    return [response, body];
+    return [response, body, sent];
   }
 
   @step

@@ -6,10 +6,10 @@
 
 ```typescript
 @atc('BK-3639')
-async duplicateLeavingOutAtc(args: { moduleId: string }): Promise<[APIResponse, DuplicateModuleResponse]>
+async duplicateLeavingOutAtc(args: { moduleId: string, counts: ModuleDuplicateCounts }): Promise<[APIResponse, DuplicateModuleResponse]>
 ```
 
-Fixed: 201; counts modules 1, user_stories 1, acceptance_criteria 1, atcs 1, atcs_skipped 1.
+Fixed: 201; counts equal `counts`, which the test passes as modules 1, user_stories 1, acceptance_criteria 1, atcs 1, atcs_skipped 1.
 
 ## Rows (2)
 
@@ -25,4 +25,4 @@ Project `QA BK-3318 Module Duplicate`, workspace `QA Kata Test Lifecycle`.
 - Before the action, the Module and the ATC exist by name; otherwise `fixture broken: ...`.
 - The copy holds only the other ATC, bound to the copied Story.
 - The left-out ATC is still active in the source Module.
-- Teardown archives the copy and nothing else.
+- Before the action, the active Modules of the Project and the newest activity entry are recorded. Teardown archives only the copies made after that by the same caller, also when the ATC fails.

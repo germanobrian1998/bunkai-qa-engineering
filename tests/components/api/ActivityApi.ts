@@ -80,6 +80,31 @@ export class ActivityApi extends ApiBase {
   }
 
   @step
+  async listActivityBackTo(
+    args: { workspaceId: string, target: string, reached: (items: ActivityItem[]) => boolean },
+  ): Promise<ActivityItem[]> {
+    const { workspaceId, target, reached } = args;
+    const items: ActivityItem[] = [];
+    let cursor: string | null = null;
+    for (let pageNumber = 0; pageNumber < ACTIVITY_PAGE_CAP; pageNumber++) {
+      const params: Record<string, string> = cursor === null
+        ? { workspace_id: workspaceId, limit: '50' }
+        : { workspace_id: workspaceId, limit: '50', cursor };
+      const [response, page] = await this.apiGET<ActivityPage>('/v1/activity', { params });
+      expect(response.status(), `GET /v1/activity back to ${target}`).toBe(200);
+      items.push(...page.items);
+      if (reached(items)) {
+        return items;
+      }
+      cursor = page.next_cursor;
+      if (cursor === null) {
+        break;
+      }
+    }
+    throw new Error(`GET /v1/activity: ${target} not found within ${ACTIVITY_PAGE_CAP} pages`);
+  }
+
+  @step
   async snapshotTestEvents(
     args: { workspaceId: string, actions: ActivityItem['action'][], testId?: string },
   ): Promise<string[]> {

@@ -104,23 +104,24 @@ export class TestLifecycleSteps extends TestContext {
     }
   }
 
-  private async findProject(args: { api: ApiFixture, workspaceId: string }): Promise<FixtureProject | null> {
-    const slug = TEST_LIFECYCLE_FIXTURE.projectName;
-    const [response, found] = await args.api.workspace.findProjectBySlug({ workspaceId: args.workspaceId, slug });
+  private async findProject(args: { api: ApiFixture, workspaceId: string, slug: string }): Promise<FixtureProject | null> {
+    const { api, workspaceId, slug } = args;
+    const [response, found] = await api.workspace.findProjectBySlug({ workspaceId, slug });
     expect(response.status(), `arena discovery: project lookup by slug ${slug}`).toBe(200);
     const project = found.projects[0];
-    return project ? { id: project.id, slug, workspaceId: args.workspaceId } : null;
+    return project ? { id: project.id, slug, workspaceId } : null;
   }
 
-  private async ensureProject(args: { owner: ApiFixture, workspaceId: string }): Promise<FixtureProject> {
-    const existing = await this.findProject({ api: args.owner, workspaceId: args.workspaceId });
+  private async ensureProject(args: { owner: ApiFixture, workspaceId: string, name: string }): Promise<FixtureProject> {
+    const { owner, workspaceId, name } = args;
+    const existing = await this.findProject({ api: owner, workspaceId, slug: name });
     if (existing) {
       return existing;
     }
-    await args.owner.workspace.createProject({ workspaceId: args.workspaceId, name: TEST_LIFECYCLE_FIXTURE.projectName });
-    const created = await this.findProject({ api: args.owner, workspaceId: args.workspaceId });
+    await owner.workspace.createProject({ workspaceId, name });
+    const created = await this.findProject({ api: owner, workspaceId, slug: name });
     if (!created) {
-      throw new Error(`fixture broken: project ${TEST_LIFECYCLE_FIXTURE.projectName} not found after creation in workspace ${args.workspaceId}`);
+      throw new Error(`fixture broken: project ${name} not found after creation in workspace ${workspaceId}`);
     }
     return created;
   }
@@ -168,11 +169,11 @@ export class TestLifecycleSteps extends TestContext {
     return atcBody.atc.id;
   }
 
-  async openMemberArena(): Promise<TestLifecycleSession> {
+  async openMemberArena(args: { projectName?: string } = {}): Promise<TestLifecycleSession> {
     const owner = await this.openRole('owner');
     const workspaceId = await this.ensureWorkspace(owner);
     await this.ensureMemberships({ owner, workspaceId });
-    const project = await this.ensureProject({ owner, workspaceId });
+    const project = await this.ensureProject({ owner, workspaceId, name: args.projectName ?? TEST_LIFECYCLE_FIXTURE.projectName });
     const atcId = await this.ensureScaffoldAtc({ owner, project });
     const member = await this.openRole('member');
     return { api: member, arena: { workspaceId, project, atcId } };
@@ -230,7 +231,7 @@ export class TestLifecycleSteps extends TestContext {
     const workspaceId = await this.findForeignWorkspaceId(plainMember);
     await this.expectNotMember({ api: viewer, workspaceId });
     const member = await this.openRole('member', workspaceId);
-    const project = await this.findProject({ api: member, workspaceId });
+    const project = await this.findProject({ api: member, workspaceId, slug: TEST_LIFECYCLE_FIXTURE.projectName });
     if (!project) {
       throw new Error(`fixture broken: project ${TEST_LIFECYCLE_FIXTURE.projectName} not found in workspace ${workspaceId}`);
     }

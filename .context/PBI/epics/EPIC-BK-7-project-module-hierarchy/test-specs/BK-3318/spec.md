@@ -6,7 +6,7 @@
 | **Phase** | Standalone (ticket-driven regression automation of a QA-tested Story, ATR BK-3694 and ReTest BK-3713) |
 | **Items** | 10 TCs, 10 ATCs (one `@atc` per TC key), 36 test instances (Examples rows are loop rows) |
 | **Dependencies** | The BK-3318 endpoint is deployed on staging |
-| **Requires** | Staging role sessions (owner, admin, member, viewer), PATs minted at runtime, the Test Lifecycle arena (workspace `QA Kata Test Lifecycle`, Project `kata-bk596`), the member-owned workspace `QA Kata BK-596`, two seeded Modules for BK-3639 |
+| **Requires** | Staging role sessions (owner, admin, member, viewer), PATs minted at runtime, the Test Lifecycle arena (workspace `QA Kata Test Lifecycle`, Project `kata-bk3318`, used only by these cases), the member-owned workspace `QA Kata BK-596`, two seeded Modules for BK-3639 |
 | **Source** | Story BK-3318 (Epic BK-7), ATS BK-3692, ATP BK-3693. Verdicts signed by Brian Germano, 2027-01-01 (ROI comments 15300 to 15308 and 15326) |
 
 ## Summary

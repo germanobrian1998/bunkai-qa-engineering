@@ -314,7 +314,7 @@ export interface SeededModuleTree {
   projectId: string
   workspaceId: string
   storeId: string
-  token: string
+  searchToken: string
   source: { id: string, name: string, parentId: string, description: string }
   storyId: string
   criterionIds: string[]
@@ -331,14 +331,14 @@ export interface ModuleSnapshot {
 export interface ModuleOutline {
   name: string
   description: string | null
-  stories: { title: string, description: string | null, criteria: { title: string, description: string | null }[] }[]
+  stories: { title: string, description: string | null, criteria: { position: number, title: string, description: string | null }[] }[]
   atcs: (Pick<AtcDetail, 'title' | 'layer' | 'technique' | 'priority' | 'tags'> & {
     steps: Omit<AtcDetail['steps'][number], 'id'>[]
     assertions: Omit<AtcDetail['assertions'][number], 'id'>[]
     story: string
     criteria: string[]
   })[]
-  children: ModuleOutline[]
+  children: (ModuleOutline & { position: number })[]
 }
 
 export type ArchivedItem = 'sub-module' | 'story' | 'criterion' | 'atc' | 'bound criterion' | 'only criterion';

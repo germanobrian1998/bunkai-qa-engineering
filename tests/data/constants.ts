@@ -344,6 +344,8 @@ export const CONFLICT_ROWS: ConflictRow[] = [
   { label: 'the same branch plus a commit', retry: { branch, commit } },
 ];
 
+export const MODULE_DUPLICATE_PROJECT = 'kata-bk3318';
+
 export const MODULE_DUPLICATE_SEEDS = {
   projectSlug: 'qa-bk-3318-module-duplicate',
   atcQuery: 'jungla',
@@ -353,8 +355,10 @@ const CHECKOUT_CRITERIA = ['The cart is kept', 'The total is shown'];
 
 export const LIGHT_TREE_COUNTS = { modules: 2, user_stories: 1, acceptance_criteria: 2, atcs: 2, atcs_skipped: 0 };
 export const FULL_TREE_COUNTS = { modules: 4, user_stories: 2, acceptance_criteria: 3, atcs: 2, atcs_skipped: 0 };
+export const STORY_ABOVE_COUNTS = { modules: 1, user_stories: 0, acceptance_criteria: 0, atcs: 1, atcs_skipped: 0 };
+export const LEFT_OUT_COUNTS = { modules: 1, user_stories: 1, acceptance_criteria: 1, atcs: 1, atcs_skipped: 1 };
 
-const LIGHT_TREE_COPY: ArchivedItemRow['copied'] = {
+export const LIGHT_TREE_COPY: ArchivedItemRow['copied'] = {
   modules: ['Checkout (copy)', 'Payment'],
   stories: ['Guest checkout'],
   criteria: CHECKOUT_CRITERIA,

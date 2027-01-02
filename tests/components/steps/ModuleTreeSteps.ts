@@ -1,6 +1,7 @@
 import type { ApiFixture } from '@ApiFixture';
 import type { ArchivedItem, ArchivedItemRow, ModuleOutline, ModuleSnapshot, SeededModuleTree, TestLifecycleArena } from '@data/types';
 import type { AtcDetail } from '@schemas/modules.types';
+import type { ActivityItem } from '@schemas/workspace.types';
 import type { TestSeedSteps } from '@steps/TestSeedSteps';
 
 import { MODULE_DUPLICATE_SEEDS } from '@data/constants';
@@ -11,6 +12,15 @@ import { TestContext } from '@TestContext';
 interface CreatedModule {
   api: ApiFixture
   id: string
+}
+
+interface WatchedSource {
+  api: ApiFixture
+  workspaceId: string
+  sourceId: string
+  callerId: string
+  lastEntryId: string
+  knownModuleIds: Set<string>
 }
 
 interface SeedArgs {
@@ -29,20 +39,56 @@ const UNBOUND = 'not in this Module';
 
 export class ModuleTreeSteps extends TestContext {
   private readonly created: CreatedModule[] = [];
+  private readonly watched: WatchedSource[] = [];
 
   constructor() {
     super();
   }
 
-  adopt(args: CreatedModule): void {
-    this.created.push(args);
+  async watchCopies(args: { api: ApiFixture, workspaceId: string, projectId: string, sourceId: string }): Promise<void> {
+    const { api, workspaceId, projectId, sourceId } = args;
+    const [meResponse, me] = await api.auth.getCurrentUser();
+    expect(meResponse.status(), 'copies baseline: GET /me').toBe(200);
+    const [activityResponse, activity] = await api.activity.listActivity(workspaceId);
+    expect(activityResponse.status(), 'copies baseline: activity').toBe(200);
+    const [treeResponse, tree] = await api.bug.listModules(projectId);
+    expect(treeResponse.status(), 'copies baseline: module tree').toBe(200);
+    const knownModuleIds = new Set(tree.modules.map(module => module.id));
+    const lastEntryId = activity.items[0]?.id;
+    if (!knownModuleIds.has(sourceId) || lastEntryId === undefined) {
+      throw new Error(`fixture broken: no baseline for the copies of Module ${sourceId}`);
+    }
+    this.watched.push({ api, workspaceId, sourceId, callerId: me.user.id, lastEntryId, knownModuleIds });
   }
 
-  async createStore(args: SeedArgs): Promise<{ id: string, token: string }> {
-    const token = DataFactory.createSearchToken();
-    const [, body] = await args.api.structure.createModule({ projectId: args.arena.project.id, name: `Store ${token}` });
-    this.adopt({ api: args.api, id: body.module.id });
-    return { id: body.module.id, token };
+  private async findNewCopies(source: WatchedSource): Promise<CreatedModule[]> {
+    const { api, workspaceId, sourceId, callerId, lastEntryId, knownModuleIds } = source;
+    const items = await api.activity.listActivityBackTo({
+      workspaceId,
+      target: `baseline entry ${lastEntryId}`,
+      reached: found => found.some(item => item.id === lastEntryId),
+    });
+    return items
+      .slice(0, items.findIndex(item => item.id === lastEntryId))
+      .filter(item => item.action === 'module.duplicated')
+      .filter(item => item.payload.source_module_id === sourceId && item.actor.user_id === callerId)
+      .flatMap(item => (item.item.entity_id === null || knownModuleIds.has(item.item.entity_id) ? [] : [{ api, id: item.item.entity_id }]));
+  }
+
+  async readActivitySinceSeed(args: { api: ApiFixture, tree: SeededModuleTree }): Promise<ActivityItem[]> {
+    const { api, tree } = args;
+    return api.activity.listActivityBackTo({
+      workspaceId: tree.workspaceId,
+      target: `the creation of ATCs ${tree.atcIds.join(', ')}`,
+      reached: found => tree.atcIds.every(id => found.some(item => item.action === 'atc.created' && item.item.entity_id === id)),
+    });
+  }
+
+  private async createStore(args: SeedArgs): Promise<{ id: string, searchToken: string }> {
+    const searchToken = DataFactory.createSearchToken();
+    const [, body] = await args.api.structure.createModule({ projectId: args.arena.project.id, name: `Kata BK-3318 store ${searchToken}` });
+    this.created.push({ api: args.api, id: body.module.id });
+    return { id: body.module.id, searchToken };
   }
 
   async createChild(args: SeedArgs & { parentId: string, name: string, description?: string }): Promise<string> {
@@ -68,28 +114,39 @@ export class ModuleTreeSteps extends TestContext {
     return body.atc.id;
   }
 
-  async seedCheckoutTree(args: SeedArgs & { externalId?: string }): Promise<SeededModuleTree> {
-    const { api, arena, externalId } = args;
+  private describeTree(args: {
+    arena: TestLifecycleArena
+    store: { id: string, searchToken: string }
+    source: SeededModuleTree['source']
+    story: { id: string, criterionIds: string[] }
+    atcIds: string[]
+  }): SeededModuleTree {
+    const { arena, store, source, story, atcIds } = args;
+    return {
+      projectId: arena.project.id,
+      workspaceId: arena.workspaceId,
+      storeId: store.id,
+      searchToken: store.searchToken,
+      source,
+      storyId: story.id,
+      criterionIds: story.criterionIds,
+      atcIds,
+    };
+  }
+
+  async seedCheckoutTree(args: SeedArgs & { externalId?: string, name?: string }): Promise<SeededModuleTree> {
+    const { api, arena, externalId, name = 'Checkout' } = args;
     const store = await this.createStore({ api, arena });
-    const source = { name: 'Checkout', parentId: store.id, description: 'From cart to payment' };
+    const source = { name, parentId: store.id, description: 'From cart to payment' };
     const id = await this.createChild({ api, arena, ...source });
     await this.createChild({ api, arena, parentId: id, name: 'Payment' });
     const story = await this.addStory({ api, moduleId: id, title: 'Guest checkout', criteria: ['The cart is kept', 'The total is shown'], externalId });
     const atc = { api, moduleId: id, storyId: story.id };
     const atcIds = [
-      await this.addAtc({ ...atc, criterionIds: story.criterionIds, title: `Pay with a card ${store.token}` }),
-      await this.addAtc({ ...atc, criterionIds: [story.criterionIds[0]], title: `Pay with a wallet ${store.token}` }),
+      await this.addAtc({ ...atc, criterionIds: story.criterionIds, title: `Pay with a card ${store.searchToken}` }),
+      await this.addAtc({ ...atc, criterionIds: [story.criterionIds[0]], title: `Pay with a wallet ${store.searchToken}` }),
     ];
-    return {
-      projectId: arena.project.id,
-      workspaceId: arena.workspaceId,
-      storeId: store.id,
-      token: store.token,
-      source: { id, ...source },
-      storyId: story.id,
-      criterionIds: story.criterionIds,
-      atcIds,
-    };
+    return this.describeTree({ arena, store, source: { id, ...source }, story, atcIds });
   }
 
   async seedFullTree(args: SeedArgs & { seeds: TestSeedSteps }): Promise<SeededModuleTree> {
@@ -106,7 +163,7 @@ export class ModuleTreeSteps extends TestContext {
       atcId: tree.atcIds[0],
       version: 1,
       changes: {
-        title: `Pay with a card ${tree.token}`,
+        title: `Pay with a card ${tree.searchToken}`,
         layer: 'UI',
         acceptance_criterion_ids: tree.criterionIds,
         technique: 'Decision Table',
@@ -129,7 +186,7 @@ export class ModuleTreeSteps extends TestContext {
       return this.seedWithArchivedBinding({ api, arena, archived });
     }
     const tree = await this.seedCheckoutTree({ api, arena });
-    const title = `Archived ATC ${tree.token}`;
+    const title = `Archived ATC ${tree.searchToken}`;
     if (archived === 'atc') {
       await api.atcs.archiveAtc(await this.addAtc({ api, moduleId: tree.source.id, storyId: tree.storyId, criterionIds: tree.criterionIds, title }));
       return tree;
@@ -155,18 +212,9 @@ export class ModuleTreeSteps extends TestContext {
     const id = await this.createChild({ api, arena, ...source });
     const criteria = archived === 'bound criterion' ? ['The cart is kept', 'Archived AC'] : ['Archived AC'];
     const story = await this.addStory({ api, moduleId: id, title: 'Guest checkout', criteria });
-    const atcId = await this.addAtc({ api, moduleId: id, storyId: story.id, criterionIds: story.criterionIds, title: `Pay with a card ${store.token}` });
+    const atcId = await this.addAtc({ api, moduleId: id, storyId: story.id, criterionIds: story.criterionIds, title: `Pay with a card ${store.searchToken}` });
     await api.structure.archiveAcceptanceCriterion(story.criterionIds.at(-1)!);
-    return {
-      projectId: arena.project.id,
-      workspaceId: arena.workspaceId,
-      storeId: store.id,
-      token: store.token,
-      source: { id, ...source },
-      storyId: story.id,
-      criterionIds: story.criterionIds,
-      atcIds: [atcId],
-    };
+    return this.describeTree({ arena, store, source: { id, ...source }, story, atcIds: [atcId] });
   }
 
   async seedAtcUnderStoryAbove(args: SeedArgs & { levels: 1 | 2 }): Promise<SeededModuleTree> {
@@ -176,17 +224,8 @@ export class ModuleTreeSteps extends TestContext {
     const parentId = levels === 1 ? store.id : await this.createChild({ api, arena, parentId: store.id, name: 'Sales' });
     const source = { name: 'Checkout', parentId, description: 'From cart to payment' };
     const id = await this.createChild({ api, arena, ...source });
-    const atcId = await this.addAtc({ api, moduleId: id, storyId: story.id, criterionIds: story.criterionIds, title: `Pay with a card ${store.token}` });
-    return {
-      projectId: arena.project.id,
-      workspaceId: arena.workspaceId,
-      storeId: store.id,
-      token: store.token,
-      source: { id, ...source },
-      storyId: story.id,
-      criterionIds: story.criterionIds,
-      atcIds: [atcId],
-    };
+    const atcId = await this.addAtc({ api, moduleId: id, storyId: story.id, criterionIds: story.criterionIds, title: `Pay with a card ${store.searchToken}` });
+    return this.describeTree({ arena, store, source: { id, ...source }, story, atcIds: [atcId] });
   }
 
   async findSeededModule(args: { api: ApiFixture, workspaceId: string, name: string }): Promise<{ id: string, projectId: string }> {
@@ -242,7 +281,10 @@ export class ModuleTreeSteps extends TestContext {
 
   outline(args: { snapshot: ModuleSnapshot, moduleId: string }): ModuleOutline {
     const { snapshot, moduleId } = args;
-    const module = snapshot.modules.find(item => item.id === moduleId)!;
+    const module = snapshot.modules.find(item => item.id === moduleId);
+    if (!module) {
+      throw new Error(`outline: Module ${moduleId} is not in the snapshot`);
+    }
     const criteriaOf = (storyId: string) => snapshot.criteria
       .filter(criterion => criterion.user_story_id === storyId)
       .sort((a, b) => a.position - b.position);
@@ -252,7 +294,7 @@ export class ModuleTreeSteps extends TestContext {
       stories: snapshot.stories.filter(story => story.module_id === moduleId).map(story => ({
         title: story.title,
         description: story.description,
-        criteria: criteriaOf(story.id).map(({ title, description }) => ({ title, description })),
+        criteria: criteriaOf(story.id).map(({ position, title, description }) => ({ position, title, description })),
       })),
       atcs: snapshot.atcs.filter(atc => atc.module_id === moduleId).map(atc => ({
         title: atc.title,
@@ -268,7 +310,7 @@ export class ModuleTreeSteps extends TestContext {
       children: snapshot.modules
         .filter(item => item.parent_module_id === moduleId)
         .sort((a, b) => a.position - b.position)
-        .map(child => this.outline({ snapshot, moduleId: child.id })),
+        .map(child => ({ position: child.position, ...this.outline({ snapshot, moduleId: child.id }) })),
     };
   }
 
@@ -278,20 +320,30 @@ export class ModuleTreeSteps extends TestContext {
       .sort();
   }
 
-  contents(args: { snapshot: ModuleSnapshot, token: string }): ArchivedItemRow['copied'] {
-    const { snapshot, token } = args;
+  contents(args: { snapshot: ModuleSnapshot, searchToken: string }): ArchivedItemRow['copied'] {
+    const { snapshot, searchToken } = args;
     return {
       modules: snapshot.modules.map(module => module.name).sort(),
       stories: snapshot.stories.map(story => story.title).sort(),
       criteria: snapshot.criteria.map(criterion => criterion.title).sort(),
-      atcs: snapshot.atcs.map(atc => ({ title: atc.title.replace(` ${token}`, ''), criteria: this.criterionTitles({ snapshot, atc }) })),
+      atcs: snapshot.atcs.map(atc => ({ title: atc.title.replace(` ${searchToken}`, ''), criteria: this.criterionTitles({ snapshot, atc }) })),
     };
   }
 
   async teardown(): Promise<void> {
     const errors: unknown[] = [];
     const failedIds: string[] = [];
-    for (const module of this.created.splice(0)) {
+    const copies: CreatedModule[] = [];
+    for (const source of this.watched.splice(0)) {
+      try {
+        copies.push(...await this.findNewCopies(source));
+      }
+      catch (error) {
+        failedIds.push(`copies of ${source.sourceId}`);
+        errors.push(error);
+      }
+    }
+    for (const module of [...copies, ...this.created.splice(0)]) {
       try {
         await module.api.structure.archiveModule(module.id);
       }
